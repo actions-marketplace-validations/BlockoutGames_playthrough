@@ -85,16 +85,105 @@ local function make(node: Node, parent: any): any
 	return if made then instance else roblox.Instance.new("Folder")
 end
 
--- `value` as the project file writes it, in the form property `name` of `instance` takes: an Enum
--- item by name, a Vector3, Vector2 or Color3 from an array, or the value itself.
--- shortcut: Rojo's explicit forms ({ "Vector3": [...] }) and other array types are left out; add them when a project sets one.
+-- Rojo's explicit forms ({ "<Type>": value }, rbx-dom's serde), by type: each made into the value.
+local R: any = roblox
+local function rect(of: any, min: { any }, max: { any }): any
+	return of.new(min[1], min[2], max[1], max[2])
+end
+local EXPLICIT: { [string]: (any) -> any } = {
+	String = function(value: any): any
+		return value
+	end,
+	Vector3 = function(value: any): any
+		return R.Vector3.new(table.unpack(value))
+	end,
+	Vector2 = function(value: any): any
+		return R.Vector2.new(table.unpack(value))
+	end,
+	Color3 = function(value: any): any
+		return R.Color3.new(table.unpack(value))
+	end,
+	Color3uint8 = function(value: any): any
+		return R.Color3.fromRGB(table.unpack(value))
+	end,
+	UDim = function(value: any): any
+		return R.UDim.new(table.unpack(value))
+	end,
+	UDim2 = function(value: any): any
+		return rect(R.UDim2, value[1], value[2])
+	end,
+	NumberRange = function(value: any): any
+		return R.NumberRange.new(table.unpack(value))
+	end,
+	Rect = function(value: any): any
+		return rect(R.Rect, value[1], value[2])
+	end,
+	-- orientation: the rotation's rows, R00 R01 R02 first, as rbx-dom's Matrix3 keeps them
+	CFrame = function(value: any): any
+		local at, rows = value.position, value.orientation
+		return R.CFrame.new(
+			at[1],
+			at[2],
+			at[3],
+			rows[1][1],
+			rows[1][2],
+			rows[1][3],
+			rows[2][1],
+			rows[2][2],
+			rows[2][3],
+			rows[3][1],
+			rows[3][2],
+			rows[3][3]
+		)
+	end,
+	BrickColor = function(value: any): any
+		return R.BrickColor.new(value)
+	end,
+	Font = function(value: any): any
+		return R.Font.new(
+			value.family,
+			R.Enum.FontWeight[value.weight or "Regular"],
+			R.Enum.FontStyle[value.style or "Normal"]
+		)
+	end,
+	Content = function(value: any): any
+		return if type(value) == "table" then R.Content.fromUri(value.Uri) else R.Content.none
+	end,
+}
+for _, same in { "ContentId", "Bool", "Float32", "Float64", "Int32", "Int64" } do
+	EXPLICIT[same] = EXPLICIT.String
+end
+
+-- `value` as the project file writes it, in the form property `name` of `instance` takes, as Rojo
+-- reads it: an explicit form ({ "Vector3": [1, 2, 3] }, { "Enum": 3 }), or an implicit one (an
+-- Enum item by name, a Vector3, Vector2 or Color3 from an array, a CFrame from 12 numbers, a Font
+-- from its fields, a Content from its URI), or the value itself.
 local function projectValue(instance: any, name: string, value: any): any
 	local datatype = reflection.datatype(instance.ClassName, name) or ""
 	local enum = string.match(datatype, "^Enum%.(.+)$")
+	if type(value) == "table" then
+		local kind, inner = next(value)
+		if type(kind) == "string" and next(value, kind) == nil and (EXPLICIT[kind] or kind == "Enum") then
+			if kind ~= "Enum" then
+				return EXPLICIT[kind](inner)
+			end
+			for _, item in R.Enum[enum]:GetEnumItems() do
+				if item.Value == inner then
+					return item
+				end
+			end
+		end
+	end
 	if enum and type(value) == "string" then
-		return (roblox :: any).Enum[enum][value]
+		return R.Enum[enum][value]
 	elseif type(value) == "table" and (datatype == "Vector3" or datatype == "Vector2" or datatype == "Color3") then
-		return (roblox :: any)[datatype].new(table.unpack(value))
+		return R[datatype].new(table.unpack(value))
+	elseif type(value) == "table" and datatype == "CFrame" then
+		return R.CFrame.new(table.unpack(value))
+	elseif type(value) == "table" and datatype == "Font" then
+		return EXPLICIT.Font(value)
+	elseif type(value) == "string" and datatype == "Content" then
+		return R.Content.fromUri(value)
 	end
 	return value
 end
@@ -111,7 +200,7 @@ function instances.new(root: Node, lenient: boolean?, signalBehavior: string?): 
 			local ok = pcall(function()
 				-- Rojo's two that are no property: Tags (CollectionService's) and Attributes.
 				if name == "Tags" then
-					for _, tag in value do
+					for _, tag in value.Tags or value do -- implicit, or explicit ({ "Tags": [...] })
 						instance:AddTag(tag)
 					end
 				elseif name == "Attributes" then

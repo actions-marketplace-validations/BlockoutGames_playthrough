@@ -61,7 +61,9 @@ export type Loader = {
 	isolate: () -> (),
 	-- Ends isolate, and forgets `file` (the spec) so a retry loads it, and its mocks, again.
 	restore: (file: string) -> (),
-	loaded: () -> number, -- modules loaded so far
+	-- Each module loaded so far, once, as it finished loading: its file, or a ModuleScript made at
+	-- run time by its full name.
+	loaded: () -> { string },
 }
 
 local function parent(path: string): string
@@ -139,6 +141,8 @@ function loader.new(options: Options): Loader
 	-- the same value for as long as the loader lives.
 	local instanceMocks: { [any]: { value: any } } = {}
 	local madeCount = 0 -- modules made at run time, each loaded under a name of its own
+	local order: { string } = {} -- loaded, for `loaded`
+	local seen: { [string]: boolean } = {}
 	local loading: { [string]: boolean } = {}
 	local shared = options.globals or {}
 	local timers: any = nil -- the Timers module, once a module outside the runtime needs it
@@ -409,6 +413,11 @@ function loader.new(options: Options): Loader
 			error(value, 0)
 		end
 		registry.files[file] = { value = value }
+		local name = string.gsub(file, "#%d+$", "")
+		if not seen[name] then
+			seen[name] = true
+			table.insert(order, name)
+		end
 		return value
 	end
 
@@ -496,14 +505,8 @@ function loader.new(options: Options): Loader
 				main.files[file] = nil
 			end
 		end,
-		loaded = function(): number
-			local count = 0
-			for _, registry in { main, scope or { files = {}, mocks = {}, globals = {} } } do
-				for _ in registry.files do
-					count += 1
-				end
-			end
-			return count
+		loaded = function(): { string }
+			return table.clone(order)
 		end,
 	}
 end

@@ -13,6 +13,25 @@ local roblox: any = require("@lune/roblox") -- its typedefs leave the datatypes 
 
 local engine = {}
 
+-- Lune raises its errors as LuaError userdata, where Roblox's engine raises strings that code
+-- matches on: the message alone, from Lune's "runtime error: <message>\nstack traceback:...".
+function engine.message(problem: any): any
+	if type(problem) ~= "userdata" then
+		return problem
+	end
+	local text = tostring(problem)
+	return (string.gsub(string.match(text, "^(.-)\nstack traceback:") or text, "^runtime error: ", ""))
+end
+
+-- `fn(...)`, its error raised as Roblox's engine would raise it (message).
+function engine.call(fn: (...any) -> ...any, ...: any): ...any
+	local results = table.pack(pcall(fn, ...))
+	if not results[1] then
+		error(engine.message(results[2]), 0)
+	end
+	return table.unpack(results, 2, results.n)
+end
+
 -- Lune 0.10.5's CFrame.lookAt (and CFrame.new(at, target)) turns the wrong way: its rotation is
 -- the inverse of Roblox's. Built from the axes instead, which Lune gets right.
 local function lookAt(at: any, target: any, up: any?): any
@@ -351,7 +370,9 @@ local function enumOf(real: any, kind: string, item: (any) -> any, made: { [stri
 	end
 	local wrapper = setmetatable({}, {
 		__index = function(_, name: string): any
-			local value = real[name]
+			local value = engine.call(function(): any
+				return real[name]
+			end)
 			if type(value) == "function" then
 				return function(_: any, ...: any): ...any
 					return converted(item, value(real, ...))
@@ -449,9 +470,12 @@ for name, value in engine.globals do
 				local field = value[key]
 				if type(field) == "function" then
 					return function(...: any): ...any
-						return outward(field(converted(function(given: any): any
-							return instanceOf[given] or engine.real(given)
-						end, ...)))
+						return outward(engine.call(
+							field,
+							converted(function(given: any): any
+								return instanceOf[given] or engine.real(given)
+							end, ...)
+						))
 					end
 				end
 				return outward(field)

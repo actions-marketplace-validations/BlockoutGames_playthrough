@@ -15,9 +15,14 @@ export type Node = {
 	fields: { [any]: Node },
 	kind: ("number" | "string" | "function")?,
 	array: boolean, -- measured with # or looped over
+	count: number, -- fields recorded
 }
 
 export type State = { last: Node?, learned: boolean }
+
+-- Fields one value records at most: code that reads a field per step of a long loop (`disabled[i]`
+-- up to math.huge) would build an argument of millions of them.
+local FIELDS = 20
 
 local STRING_METHODS = {}
 for _, name in string.split("byte find format gmatch gsub len lower match rep reverse split sub upper", " ") do
@@ -34,7 +39,7 @@ local BLAME: { { pattern: string, kind: "number" | "string" } } = {
 }
 
 function trace.node(): Node
-	return { fields = {}, array = false }
+	return { fields = {}, array = false, count = 0 }
 end
 
 local function learn(state: State, node: Node, kind: "number" | "string" | "function")
@@ -62,7 +67,10 @@ end
 function proxy(node: Node, state: State): any
 	local function child(key: any): Node
 		if node.fields[key] == nil then
-			node.fields[key] = trace.node()
+			if node.count >= FIELDS then
+				return trace.node() -- read, not recorded
+			end
+			node.fields[key], node.count = trace.node(), node.count + 1
 			state.learned = true
 		end
 		return node.fields[key]
@@ -79,8 +87,8 @@ function proxy(node: Node, state: State): any
 			if STRING_METHODS[key] then
 				-- `value:upper()`: a function whose first argument is this value says it is a string.
 				return function(first: any): any
-					if first == self and next(found.fields) == nil then
-						node.fields[key] = nil
+					if first == self and next(found.fields) == nil and node.fields[key] == found then
+						node.fields[key], node.count = nil, node.count - 1
 						learn(state, node, "string")
 					end
 					return nil

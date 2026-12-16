@@ -105,6 +105,7 @@ return Playthrough.spec(function()
 			expect(values.example("() -> ()", aliases)).toBe("function() end")
 			expect(values.example('"left" | "right"', aliases)).toBe('"left"')
 			expect(values.example("Vector3", aliases)).toBe("Vector3.new(1, 2, 3)")
+			expect(values.example("Enum.KeyCode", aliases)).toBe("Enum.KeyCode:GetEnumItems()[1]")
 			expect(values.example("Owner", aliases)).toBeNil()
 		end)
 
@@ -268,6 +269,43 @@ return Playthrough.spec(function()
 			expect(aliases.Point).toBe(aliases["Types.Point"])
 			expect(aliases["Inner.Size"]).toBe("number")
 			expect(spec.arguments(members[1].params, aliases)).toEqual({ "{ x = 1, y = 1 }", "1" })
+		end)
+
+		test("finds a module required by instance in the project's tree", function()
+			local function node(file: string?, children: { [string]: any }?): any
+				local self: any = { file = file, children = children or {} }
+				function self.FindFirstChild(_: any, name: string): any
+					return self.children[name]
+				end
+				for _, child in self.children do
+					child.Parent = self
+				end
+				return self
+			end
+			local script = node("build/aliases/lib/init.luau")
+			node(nil, { init = script, Inner = node("build/aliases/lib/Inner.lua") })
+			local storage = node(nil, { Shared = node(nil, { Types = node("build/aliases/Types.luau") }) })
+			local tree = {
+				game = {
+					GetService = function(_: any, name: string): any
+						return if name == "ReplicatedStorage" then storage else nil
+					end,
+				},
+				scriptOf = function(): any
+					return script
+				end,
+				fileOf = function(instance: any): string?
+					return instance.file
+				end,
+			}
+			local source = 'local ReplicatedStorage = game:GetService("ReplicatedStorage")\n'
+				.. "local Types = require(ReplicatedStorage.Shared.Types)\n"
+				.. "local Inner = require(script.Parent.Inner)\n"
+				.. "local Lost = require(ReplicatedStorage.Missing.Thing)\n"
+			expect(spec.requires(source, "build/aliases/lib/init.luau", tree)).toEqual({
+				{ name = "Types", file = "build/aliases/Types.luau" },
+				{ name = "Inner", file = "build/aliases/lib/Inner.lua" },
+			})
 		end)
 	end)
 

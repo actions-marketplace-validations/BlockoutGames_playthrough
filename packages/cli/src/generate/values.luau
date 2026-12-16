@@ -194,6 +194,8 @@ function example(text: string, aliases: Aliases, depth: number): string?
 		return "{}"
 	elseif ROBLOX[base] then
 		return ROBLOX[base].example
+	elseif string.match(base, "^Enum%.[%a_][%w_]*$") then
+		return `{base}:GetEnumItems()[1]` -- `Enum` is the engine's: only a module that names it needs it
 	elseif string.match(base, '^"[^"]*"$') or string.match(base, "^'[^']*'$") or base == "true" or base == "false" then
 		return base
 	elseif isFunction(base) then

@@ -25,7 +25,7 @@ local Timers = require("@self/Shared/Doubles/Timers")
 
 local Playthrough = {}
 
-Playthrough.version = "0.2.1" -- x-release-please-version
+Playthrough.version = "0.3.0" -- x-release-please-version
 
 export type Options = Spec.Options
 export type ClientFunction = Spec.ClientFunction

@@ -9,6 +9,7 @@ local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local lexer = require("../../coverage/instrument/lexer")
 local literal = require("./literal")
+local spec = require("../spec")
 
 local search = {}
 
@@ -110,36 +111,17 @@ function search.pattern(pattern: string): { string }
 	return { text }
 end
 
--- The file a relative require names (`require("../Config/Shop")`), as Luau finds it.
-local function resolve(file: string, path: string): string?
-	local folder = string.match(file, "^(.*)/[^/]*$") or "."
-	if string.match(file, "/init%.luau?$") then
-		folder = if string.sub(path, 1, 6) == "@self/" then folder else string.match(folder, "^(.*)/[^/]*$") or "."
-	end
-	local relative = string.match(path, "^@self/(.*)$") or string.match(path, "^%.%.?/.*$")
-	if not relative then
-		return nil
-	end
-	for _, ending in { ".luau", ".lua", "/init.luau", "/init.lua" } do
-		local found = `{folder}/{relative}{ending}`
-		if fs.isFile(found) then
-			return found
-		end
-	end
-	return nil
-end
-
 -- The numbers and strings a module reads from the modules it requires: `Config.capacity` gives
 -- the 64 of `capacity = 64` there, and `Config.items[id]` the keys of the `items` table.
-function search.borrowed(source: string, file: string): { any }
+function search.borrowed(source: string, file: string, tree: any?): { any }
 	local out = {}
-	for name, path in string.gmatch(source, "local%s+([%a_][%w_]*)%s*=%s*require%(%s*[\"']([^\"']+)[\"']%s*%)") do
-		local found = resolve(file, path :: string)
+	for _, required in spec.requires(source, file, tree) do
+		local name, found = required.name, required.file
 		local wanted = {}
 		for field in string.gmatch(source, `{name}%.([%a_][%w_]*)`) do
 			wanted[field] = true
 		end
-		local tokens: { lexer.Token } = if found and next(wanted) then lexer.tokenize(fs.readFile(found)) else {}
+		local tokens: { lexer.Token } = if next(wanted) then lexer.tokenize(fs.readFile(found)) else {}
 		for index, token in tokens do
 			if token.kind ~= "name" or not wanted[token.value] then
 				continue
@@ -376,11 +358,12 @@ function search.variants(value: any, constants: Constants, depth: number?): { an
 		end
 	elseif kind == "string" then
 		add("")
-		for _, length in lengths do
-			add(string.rep(string.sub(value, 1, 1) ~= "" and string.sub(value, 1, 1) or "a", length))
-		end
+		-- The source's own words before the lengths it compares: a word is most often what it wants.
 		for _, each in constants.strings do
 			add(each)
+		end
+		for _, length in lengths do
+			add(string.rep(string.sub(value, 1, 1) ~= "" and string.sub(value, 1, 1) or "a", length))
 		end
 		if #value <= 100 then
 			-- The constants one after another, and the characters text formats turn on, as text the

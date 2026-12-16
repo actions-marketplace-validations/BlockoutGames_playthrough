@@ -130,6 +130,16 @@ return Playthrough.spec(function()
 			end
 		end)
 
+		test("cuts off a call that never ends, even one that catches the stop or reads a field per step", function()
+			local started = os.clock()
+			local hang = plan(`{FIXTURES}/Hang.luau`, { specFile = "build/explore/Hang.spec.luau" })
+			expect(os.clock() - started).toBeLessThan(60)
+			expect(hang.findings).toContain("Hang.swallow() never finished: playthrough: stopped, a loop ran too long")
+			for _, each in hang.tests do
+				expect(#each.code).toBeLessThan(2000) -- a learned `skip` holds a few steps, not millions
+			end
+		end)
+
 		test(
 			"a value that names this machine's folders is left out; one that changes is checked by its type",
 			function()
@@ -317,6 +327,21 @@ return Playthrough.spec(function()
 			expect(code(engine, 'later({ "text" }) changes log')).toContain(
 				'Engine.later(log)\n\tstage:advance(3)\n\texpect(log).toEqual({ "text", "done" })'
 			)
+		end)
+
+		test("passes a player who joined where a parameter is one by type, name or use", function()
+			local roster = plan(`{FIXTURES}/Roster.luau`, { specFile = "build/explore/Roster.spec.luau" })
+			local joined = "local player = stage:join(1)\n\tstage:spawn(player)\n\t"
+			expect(code(roster, 'name(player) returns "Player1"')).toContain(
+				joined .. 'expect(Roster.name(player)).toBe("Player1")'
+			)
+			expect(code(roster, "id(player) returns 1")).toContain(joined .. "expect(Roster.id(player)).toBe(1)")
+			expect(code(roster, 'owner(player) returns "Player1 owns it"')).toContain(joined)
+			expect(code(roster, 'root(player) returns "HumanoidRootPart"')).toContain(joined)
+			expect(code(roster, "health(character) returns 100")).toContain(
+				"local player = stage:join(1)\n\tlocal character = stage:spawn(player)\n"
+			)
+			expect(code(roster, 'label(Instance.new("Part")) returns "Part"')).never.toBeNil()
 		end)
 
 		test("leaves an existing spec as it is", function()

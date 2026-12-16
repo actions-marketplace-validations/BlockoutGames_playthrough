@@ -113,10 +113,11 @@ kept call ran (it counts lines and branches as `--coverage` does), for up to 20 
   time: a number to `0`, one more or less, its negation, its double, and the numbers the module's
   source holds and the ones either side, those it compares against first (with those it reads
   from a module it requires by path: `Config.capacity` brings the `64` of `capacity = 64` there,
-  and `Config.items[id]` the keys of `items`); a string to `""`, a string each of the module's own `string.match`, `find`, `gsub`
+  and `Config.items[id]` the keys of `items`, by path or, in a Rojo project, by instance:
+  `require(ReplicatedStorage.Shared.Config)`); a string to `""`, the short strings the source holds
+  (punctuation first), a string each of the module's own `string.match`, `find`, `gsub`
   and `gmatch` patterns matches and one beside it that it does not
-  (`"1111-11"` and `"1111-1"` for `"^(%d%d%d%d)%-%d%d$"`), the short strings the source holds
-  (punctuation first), and itself followed by one of them or by a character text formats turn on
+  (`"1111-11"` and `"1111-1"` for `"^(%d%d%d%d)%-%d%d$"`), and itself followed by one of them or by a character text formats turn on
   (a space, a newline, a digit, a quote, ..., an `é`, a byte that is not UTF-8); a table loses
   its last element, repeats its first, becomes a map of its first under `text`, drops a field or
   changes one (the fields take turns, down to tables three levels deep), and an empty one
@@ -126,12 +127,14 @@ kept call ran (it counts lines and branches as `--coverage` does), for up to 20 
   written as `table.create(50, 1)`.
   Before those, each argument, or field of a table argument, is made equal to another of its
   type, so a check such as `trade.from == userId` takes both ways.
-  The members take turns too, so one with many changes leaves room for the rest. A call at a
+  The members take turns too, so one with many changes leaves room for the rest; what a round
+  has no room for runs in the next, so the search ends when nothing is left to try. A call at a
   number the source holds that takes another branch than the call it came from is kept too, so
   a test fails when a comparison moves (`>=` to `>`).
 - **Arguments it learns.** An argument with no type, or one it could only build as `{}`, is first
   passed as a recording value that notes what the code does with it: the fields it reads, whether
-  it adds to them (a number), joins them to text (a string), calls them or loops over them. The
+  it adds to them (a number), joins them to text (a string), calls them or loops over them (20
+  fields at most, so a loop that reads one per step learns a few). The
   next call passes a value of that shape: `total(order)` that reads `order.price * order.count`
   gets `{ count = 1, price = 1 }`. The call it builds is changed as a kept one is, so a field it
   learned is tried equal to each other argument, and a field it could not type (built as `true`)
@@ -165,8 +168,9 @@ kept call ran (it counts lines and branches as `--coverage` does), for up to 20 
 - **Functions it finds as it runs.** A function the source does not show (one added to the
   module at run time) is called too.
 
-Types the module takes from another one it requires by string are read from that module:
-`attempts.failed(result: Protocol.FileResult)` gets a whole `FileResult`.
+Types the module takes from another one it requires (by string, or by instance in a Rojo
+project) are read from that module: `attempts.failed(result: Protocol.FileResult)` gets a whole
+`FileResult`.
 
 A table too long for one line is spread one field a line, as StyLua writes it; a value too big
 to write (or one that holds itself) is checked by its length or its type. Long strings are
@@ -175,7 +179,8 @@ written as `string.rep(...)`.
 What is not written:
 
 - A call that crashed with a Luau error (`attempt to index nil`, `invalid argument`, ...) or
-  never finished (a loop that ran too long, or a wait past 2 seconds) is a **finding**: maybe a
+  never finished (a loop that ran too long, even one that caught the error that stopped it, or a
+  wait past 2 seconds) is a **finding**: maybe a
   bug, maybe an argument the generator could not build. `generate` lists them; `--json` has them
   in `findings`.
 - A call whose result holds this machine's folders (it would pass only here), and a test that
@@ -217,8 +222,10 @@ only for a line or branch the specs miss or a mutant they let through; a module 
 whole gets no new tests, only the measure, so the second run is the check.
 `--json` has them as `before`, `after`, `left` and `survivors`.
 
-The spec is run as written before it is saved, twice; a test that fails either time is left out,
-so what is written passes. While exploring, Lune's `fs`, `process`, `net` and `stdio` are mocks:
+The calls that become tests are run again in the order the spec runs them, so each expects what
+it does after the tests before it (a module that keeps state between calls). The spec is run as
+written before it is saved, twice; a test that fails either time is left out, so what is written
+passes. While exploring, Lune's `fs`, `process`, `net` and `stdio` are mocks:
 nothing the module does reaches the disk, other programs or the network.
 
 ### Modules that need the engine
@@ -249,6 +256,11 @@ test('later({ "text" }) changes log', function()
 end)
 ```
 
+- A parameter that holds a Player (typed `Player`, named `player` or `plr`, or used as one in the
+  function: `.UserId`, `.Character`, `:Kick`) gets a player who joined the stage
+  (`local player = stage:join(1)`), spawned (`stage:spawn(player)`) when the module reads a
+  `.Character`; one typed `Model` or named `character` gets a spawned character, and one typed as
+  another class the engine makes gets `Instance.new` of it.
 - An engine method the stage has no stand-in for is stubbed to return nothing, in the setup, and
   the calls run again.
 - An Instance a call returns is expected by its class and full name; one inside a table as

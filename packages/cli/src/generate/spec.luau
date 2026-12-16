@@ -278,21 +278,49 @@ local function typeText(text: string): string
 	return string.match(uncommented, "=%s*(.*)$") or ""
 end
 
--- The module's own types, and those of the modules it requires by string (`Result.Result`).
-function spec.typeAliases(report: inspect.Report): values.Aliases
+-- The modules `source` (the module at `file`) requires into locals, by local name: by string
+-- (`require("../Config")`) and, given the project's tree, by instance
+-- (`require(ReplicatedStorage.Shared.Config)`, `require(script.Parent.Util)`).
+function spec.requires(source: string, file: string, tree: any?): { { name: string, file: string } }
+	local out = {}
+	for name, path in string.gmatch(source, "local%s+([%a_][%w_]*)%s*=%s*require%s*%(%s*[\"'`]([^\"'`]+)") do
+		local found = requiredFile(file, path :: string)
+		if found then
+			table.insert(out, { name = name, file = found })
+		end
+	end
+	for name, path in string.gmatch(source, "local%s+([%a_][%w_]*)%s*=%s*require%s*%(%s*([%a_][%w_%.]*)%s*%)") do
+		local parts = string.split(path :: string, ".")
+		local service = string.match(source, `local%s+{parts[1]}%s*=%s*game:GetService%(%s*["']([%w_]+)["']`)
+		local ok, found = pcall(function()
+			local at = if parts[1] == "script" then tree.scriptOf(file) else tree.game:GetService(service)
+			for index = 2, #parts do
+				at = if parts[index] == "Parent" then at.Parent else at:FindFirstChild(parts[index])
+			end
+			return tree.fileOf(at)
+		end)
+		if ok and found then
+			table.insert(out, { name = name :: string, file = found })
+		end
+	end
+	return out
+end
+
+-- The module's own types, and those of the modules it requires (`Result.Result`).
+function spec.typeAliases(report: inspect.Report, tree: any?): values.Aliases
 	local aliases: values.Aliases = {}
 	for _, info in report.types do
 		aliases[info.name] = typeText(info.text)
 	end
 	local source = if fs.isFile(report.module) then fs.readFile(report.module) else ""
-	for name, path in string.gmatch(source, "local%s+([%a_][%w_]*)%s*=%s*require%s*%(%s*[\"'`]([^\"'`]+)") do
-		local file = requiredFile(report.module, path :: string)
-		if file then
-			for _, info in select(2, inspect.source(fs.readFile(file))) do
-				local text = typeText(info.text)
-				aliases[`{name}.{info.name}`] = text
-				aliases[info.name] = aliases[info.name] or text -- its types name each other unqualified
-			end
+	for _, required in spec.requires(source, report.module, tree) do
+		local name = required.name
+		local read, _, types = pcall(inspect.source, fs.readFile(required.file))
+		local found: { inspect.TypeInfo } = if read then types else {}
+		for _, info in found do
+			local text = typeText(info.text)
+			aliases[`{name}.{info.name}`] = text
+			aliases[info.name] = aliases[info.name] or text -- its types name each other unqualified
 		end
 	end
 	return aliases

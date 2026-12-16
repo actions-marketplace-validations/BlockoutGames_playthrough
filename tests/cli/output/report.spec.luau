@@ -1,7 +1,5 @@
 --!strict
 local process = require("@lune/process")
--- No colour codes, so the text can be compared.
-process.env.NO_COLOR = "1"
 
 local Playthrough = require("../../../packages/runtime/src")
 local junit = require("../../../packages/cli/src/output/junit")
@@ -32,6 +30,16 @@ local RESULTS: { report.FileResult } = {
 }
 
 return Playthrough.spec(function()
+	-- No colour codes while each test runs, so the text can be compared. Put back after, or the
+	-- runner prints every later spec file without colour.
+	local noColor = process.env.NO_COLOR
+	test.beforeEach(function()
+		process.env.NO_COLOR = "1"
+	end)
+	test.afterEach(function()
+		process.env.NO_COLOR = noColor
+	end)
+
 	test("totals count each status and the files that did not run", function()
 		expect(report.totals(RESULTS)).toEqual({ passed = 1, failed = 1, skipped = 1, broken = 1, flaky = 0 })
 	end)

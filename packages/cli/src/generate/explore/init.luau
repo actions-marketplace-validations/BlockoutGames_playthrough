@@ -9,6 +9,7 @@
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local process = require("@lune/process")
+local roblox: any = require("@lune/roblox")
 local inspect = require("./inspect")
 local sourcemap = require("../unit/sourcemap")
 local instrument = require("../coverage/instrument")
@@ -31,7 +32,8 @@ explore.BUDGET = 20 -- seconds of searching, after which only the calls already 
 local HEADER = "Characterises %s as it behaves today (playthrough generate). Review each expectation: "
 	.. "one that looks wrong is a bug in the module; fix the module, then generate again."
 local RUNS = 2 -- times the written spec must pass whole
-local ROUNDS = 8 -- rounds of the search at most
+local ROUNDS = 8 -- rounds a learning call goes on learning at most
+local MAX_ROUNDS = 40 -- rounds of the search at most
 explore.POOL = 400 -- calls in one round at most
 local VARIANTS = 40 -- changed copies of one kept call at most
 local VALID = 400 -- calls that ran and could be tests, kept for minimising at most
@@ -56,10 +58,70 @@ export type Plan = spec.Plan & {
 	survivors: { measure.Survivor }?, -- mutants on lines the tests reach that no test catches, after
 }
 
+-- What a function's body does with a value that says it is a Player.
+local PLAYER_USES =
+	{ "%.UserId", "%.Character", "%.PlayerGui", "%.Backpack", "%.DisplayName", ":Kick%(", ":LoadCharacter%(" }
+
+-- The source of the function that starts at `line`: down to the `end` at its indent.
+local function body(lines: { string }, line: number): string
+	local indent = string.match(lines[line], "^%s*") :: string
+	local last = line + 1
+	while last < #lines and not string.match(lines[last], `^{indent}end%f[^%w_]`) do
+		last += 1
+	end
+	return table.concat(lines, "\n", line, last)
+end
+
+-- A class the engine can make, for a parameter typed as one: BasePart and the like cannot be.
+local function creatable(name: string): boolean
+	local ok, class = pcall(function()
+		return roblox.getReflectionDatabase():GetClass(name)
+	end)
+	return ok and class ~= nil and not table.find(class.Tags, "NotCreatable") and not table.find(class.Tags, "Service")
+end
+
 -- The calls to try for one member: its example arguments, then each edge case of each parameter.
-local function seeds(member: inspect.Member, alias: string, report: inspect.Report): { sandbox.Candidate }
-	local aliases = spec.typeAliases(report)
-	local function build(params: { inspect.Param }): ({ string }, { string })
+-- On a stage (`stage` given), a parameter that holds a Player (typed so, named player or plr, or
+-- used as one in its body: `.UserId`, `:Kick`) is a player who joined, with a character when the
+-- module reads one; one typed as a class the engine makes is a new instance of it.
+local function seeds(
+	member: inspect.Member,
+	alias: string,
+	report: inspect.Report,
+	aliases: values.Aliases,
+	stage: { lines: { string }, characters: boolean }?
+): { sandbox.Candidate }
+	local joined = 0
+	local function join(setup: { string }): string
+		joined += 1
+		local name = if joined == 1 then "player" else `player{joined}`
+		table.insert(setup, `local {name} = stage:join({joined})`)
+		return name
+	end
+	local function standIn(param: inspect.Param, code: string, setup: { string }, text: string): string?
+		local typed = if param.type then (values.optional(param.type)) else nil
+		local unknown = code == "{} :: any" or code == "nil"
+		local player = (typed == "Player" and aliases.Player == nil)
+			or (unknown and (param.name == "plr" or string.match(param.name, "[pP]layer$")))
+		for _, use in PLAYER_USES do
+			player = player or (unknown and string.find(text, `%f[%w_]{param.name}{use}`) ~= nil)
+		end
+		if player then
+			local name = join(setup)
+			if (stage :: any).characters then
+				table.insert(setup, `stage:spawn({name})`)
+			end
+			return name
+		elseif typed == "Model" or (unknown and (param.name == "character" or param.name == "char")) then
+			local name = if joined == 0 then "character" else `character{joined + 1}`
+			table.insert(setup, `local {name} = stage:spawn({join(setup)})`)
+			return name
+		elseif typed and unknown and string.match(typed, "^%a+$") and creatable(typed) then
+			return `Instance.new("{typed}")`
+		end
+		return nil
+	end
+	local function build(params: { inspect.Param }, text: string): ({ string }, { string })
 		local args, extra = spec.arguments(params, aliases)
 		local setup = {}
 		for _, line in extra do
@@ -68,7 +130,8 @@ local function seeds(member: inspect.Member, alias: string, report: inspect.Repo
 			end
 		end
 		for index, arg in args do
-			if arg == "{} :: any" then
+			args[index] = (if stage then standIn(params[index], arg, setup, text) else nil) or arg
+			if args[index] == "{} :: any" then
 				args[index] = "{}"
 			end
 		end
@@ -79,7 +142,7 @@ local function seeds(member: inspect.Member, alias: string, report: inspect.Repo
 		target = `{alias}:{member.name}`
 		for _, other in report.members do
 			if other.kind == "constructor" then
-				local args, lines = build(other.params)
+				local args, lines = build(other.params, if stage then body(stage.lines, other.line) else "")
 				subject = spec.instanceName(alias)
 				table.move(lines, 1, #lines, 1, setup)
 				table.insert(setup, `local {subject} = {alias}.new({table.concat(args, ", ")})`)
@@ -88,7 +151,7 @@ local function seeds(member: inspect.Member, alias: string, report: inspect.Repo
 			end
 		end
 	end
-	local args, lines = build(member.params)
+	local args, lines = build(member.params, if stage then body(stage.lines, member.line) else "")
 	table.move(lines, 1, #lines, #setup + 1, setup)
 	local names = {}
 	for _, param in member.params do
@@ -286,10 +349,18 @@ local function build(
 	local open = measured ~= nil
 		and (measured.score.lines < measured.score.linesTotal or measured.score.branches < measured.score.branchesTotal)
 	local pool = {}
+	local aliases = spec.typeAliases(report, options.tree)
+	local moduleSource = fs.readFile(report.module)
+	local stage = if context.backstage
+		then {
+			lines = string.split(moduleSource, "\n"),
+			characters = string.find(moduleSource, "%.Character%f[^%w_]") ~= nil,
+		}
+		else nil
 	for _, member in report.members do
 		local untested = #member.tests == 0
 		if (untested or open) and (options.member == nil or options.member == member.name) then
-			local list = seeds(member, alias, report)
+			local list = seeds(member, alias, report, aliases, stage)
 			for index, each in list do
 				-- The first call is written; an edge case only when it does other than the first.
 				each.seed, each.edge = untested and index == 1, untested and index > 1
@@ -314,7 +385,7 @@ local function build(
 	end
 	local folders = machineFolders()
 	local source = fs.readFile(report.module)
-	local constants = search.constants(source, search.borrowed(source, report.module))
+	local constants = search.constants(source, search.borrowed(source, report.module, options.tree))
 	local colons: { [string]: boolean } = {}
 	for name in string.gmatch(source, "function%s+[%w_%.]+:([%w_]+)") do
 		colons[name] = true
@@ -419,7 +490,8 @@ local function build(
 	end
 
 	-- Round by round: run the pool, keep what reaches new code, and make the next pool from it.
-	for round = 1, ROUNDS do
+	local waiting: { sandbox.Candidate } = {} -- calls past a round's cap, for the next
+	for round = 1, MAX_ROUNDS do
 		local run = sandbox.run(context, pool)
 		local nextPool: { sandbox.Candidate }, front = {}, 0
 		-- What a learning call built goes `first`, ahead of the changes of other calls, so the round's
@@ -626,27 +698,29 @@ local function build(
 				end
 			end
 		end
-		if #nextPool == 0 or os.clock() - started > explore.BUDGET then
+		-- What a round's cap left over runs in the next, behind what learning calls built and ahead of
+		-- the new changes: the search ends when nothing is left to try, not when a round is full.
+		local queue = table.move(nextPool, 1, front, 1, {})
+		table.move(waiting, 1, #waiting, #queue + 1, queue)
+		table.move(nextPool, front + 1, #nextPool, #queue + 1, queue)
+		if #queue == 0 or os.clock() - started > explore.BUDGET then
 			break
 		end
 		-- The members take turns, so one with many changes to try leaves room for the others.
 		local byMember: { [string]: { sandbox.Candidate } }, members = {}, {}
-		for _, each in nextPool do
+		for _, each in queue do
 			if not byMember[each.member] then
 				byMember[each.member] = {}
 				table.insert(members, each.member)
 			end
 			table.insert(byMember[each.member], each)
 		end
-		-- One past the cap is untried again, so a later call's changes may bring it back.
-		pool = {}
-		for turn = 1, #nextPool do
+		pool, waiting = {}, {}
+		for turn = 1, #queue do
 			for _, member in members do
 				local each = byMember[member][turn]
-				if each and #pool < explore.POOL then
-					table.insert(pool, each)
-				elseif each then
-					tried[code(each)] = nil
+				if each then
+					table.insert(if #pool < explore.POOL then pool else waiting, each)
 				end
 			end
 		end
@@ -655,27 +729,6 @@ local function build(
 	-- The fewest calls that keep what the kept ones reach, and the mutants any call catches.
 	kept = minimise.select(context, source, valid, measured)
 
-	-- The calls again, os.time starting later: what changes reads the clock, and is checked by its type.
-	local shifted = table.clone(context)
-	shifted.shifted = true
-	local again = {}
-	for _, entry in kept do
-		table.insert(again, entry.candidate)
-	end
-	local rerun = sandbox.run(shifted, again)
-	for index, entry in kept do
-		local observation, other = entry.observation, rerun.observations[index]
-		if observation.ok and other.ok then
-			observation.values = sandbox.loosen(observation.values, other.values)
-			observation.changed = sandbox.loosen(observation.changed, other.changed)
-		end
-	end
-
-	local tests: { render.Test } = {}
-	local used: { [string]: { [string]: boolean } } = {} -- test name -> libraries it calls
-	local owners: { [string]: { [number]: number } } = {} -- test name -> what its call reached
-	local lines = string.split(source, "\n")
-	local firsts: { [string]: boolean } = {}
 	-- Each member's tests together, in the order the members were first kept.
 	local rank: { [string]: number } = {}
 	for index, each in kept do
@@ -689,8 +742,40 @@ local function build(
 		local ra, rb = rank[kept[a].candidate.member], rank[kept[b].candidate.member]
 		return ra < rb or (ra == rb and a < b)
 	end)
+	local sorted = {}
 	for _, index in order do
-		local each = kept[index]
+		table.insert(sorted, kept[index])
+	end
+
+	-- The calls again in the order the spec runs them, each seeing what the tests before it left in
+	-- the module, and once more with os.time starting later: what changes reads the clock, and is
+	-- checked by its type.
+	local again = {}
+	for _, entry in sorted do
+		table.insert(again, entry.candidate)
+	end
+	local inOrder = sandbox.run(context, again)
+	local shifted = table.clone(context)
+	shifted.shifted = true
+	local rerun = sandbox.run(shifted, again)
+	kept = {}
+	for index, entry in sorted do
+		local fresh, other = inOrder.observations[index], rerun.observations[index]
+		-- One that broke after the calls before it is written as it first ran: the spec's run drops it.
+		local observation = if fresh.setup or fresh.hung or fresh.crash then entry.observation else fresh
+		if observation.ok and other.ok then
+			observation.values = sandbox.loosen(observation.values, other.values)
+			observation.changed = sandbox.loosen(observation.changed, other.changed)
+		end
+		table.insert(kept, { candidate = entry.candidate, observation = observation })
+	end
+
+	local tests: { render.Test } = {}
+	local used: { [string]: { [string]: boolean } } = {} -- test name -> libraries it calls
+	local owners: { [string]: { [number]: number } } = {} -- test name -> what its call reached
+	local lines = string.split(source, "\n")
+	local firsts: { [string]: boolean } = {}
+	for _, each in kept do
 		local candidate, observation = each.candidate, each.observation
 		local kind: "main" | "edge" = if firsts[candidate.member] then "edge" else "main"
 		local made = render.test(candidate, observation, kind, fences, used :: any, function(name)

@@ -81,6 +81,23 @@ local function contentText(real: any): string
 	return (string.gsub(text, "&(%a+);", ESCAPES))
 end
 
+-- A ContentId property's Content twin, or the reverse (Image and ImageContent, MeshId and
+-- MeshContent, TextureID and TextureContent), which Roblox keeps in step; nil for none.
+local function twinOf(class: string, key: string): string?
+	local datatype = reflection.datatype(class, key)
+	local base = string.match(key, "^(.+)Content$") or key
+	local names: { string } = if datatype == "ContentId"
+		then { key .. "Content", (string.gsub(key, "I[dD]$", "")) .. "Content" }
+		else { base, base .. "Id", base .. "ID" }
+	for _, name in names do
+		local other = reflection.datatype(class, name)
+		if (datatype == "ContentId" and other == "Content") or (datatype == "Content" and other == "ContentId") then
+			return name
+		end
+	end
+	return nil
+end
+
 -- `value` as Roblox would convert it for a property of type `datatype`, or nil.
 local function coerce(datatype: string?, value: any): any
 	if datatype == "String" and type(value) == "number" then
@@ -194,6 +211,8 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 			return true, real.CFrame.Position
 		elseif key == "ContentText" and (real:IsA("TextLabel") or real:IsA("TextButton") or real:IsA("TextBox")) then
 			return true, contentText(real)
+		elseif key == "LocalizedText" and (real:IsA("TextLabel") or real:IsA("TextButton")) then
+			return true, real.Text -- a stage has no localization table to translate it with
 		end
 		local ok, value = pcall(function()
 			return real[key]
@@ -205,12 +224,20 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 					return true, given[key]
 				end
 			end
+			-- Lune keeps no asset id's default: Roblox's is empty, but for the few built-ins give.
+			if reflection.datatype(real.ClassName, key) == "ContentId" then
+				return true, ""
+			end
 		end
 		return ok, value
 	end
 
-	-- Whether a class value names `key` for `real`'s class: a member newer than Lune's database.
+	-- Whether `key` is a member newer than Lune's database: Roblox's API dump names it, or a class
+	-- value does for `real`'s class.
 	local function newer(real: any, key: string): boolean
+		if reflection.kind(real.ClassName, key) == "newer" then
+			return true
+		end
 		for _, class in reflection.lineage(real.ClassName) do
 			local given = self.classValues[class]
 			if given and given[key] ~= nil then
@@ -257,12 +284,12 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 				`The Parent property of {real.Name} is locked, current parent: NULL, new parent {if parent
 					then parent.Name
 					else "NULL"}`,
-				3
+				0
 			)
 		elseif parent and (parent == real or parent:IsDescendantOf(real)) then
 			error(
 				`Attempt to set parent of {real:GetFullName()} to {parent:GetFullName()} would result in circular reference`,
-				3
+				0
 			)
 		end
 		local moved = descendants(real, { real })
@@ -310,8 +337,9 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 			return
 		end
 		local _, old = read(real, key)
+		local datatype = reflection.datatype(real.ClassName, key)
 		if key == "Position" and real:IsA("BasePart") then
-			real.CFrame = roblox.CFrame.new(raw) * real.CFrame.Rotation
+			real.CFrame = datatypes.call(roblox.CFrame.new, raw) * real.CFrame.Rotation
 			if not quiet then
 				changed(real, "CFrame", real.CFrame)
 			end
@@ -320,7 +348,7 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 				real[key] = raw
 			end)
 			if not ok then
-				local converted = coerce(reflection.datatype(real.ClassName, key), raw)
+				local converted = coerce(datatype, raw)
 				if converted ~= nil then
 					raw = converted
 					ok, problem = pcall(function()
@@ -329,7 +357,6 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 				end
 			end
 			local over = owned[real]
-			local datatype = reflection.datatype(real.ClassName, key)
 			if ok then
 				if over then
 					over[key] = nil
@@ -342,13 +369,26 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 					owned[real] = over
 				end
 				over[key] = if raw == nil then NONE else raw
+			elseif datatype == nil and reflection.kind(real.ClassName, key) == nil then
+				error(`{key} is not a valid member of {real.ClassName} "{real:GetFullName()}"`, 0)
 			else
-				error(problem, 3)
+				error(datatypes.message(problem), 0)
 			end
 		end
 		local _, new = read(real, key)
+		-- In step before either change event fires, so a handler of one reads the other's new value.
+		local twin = if datatype == "ContentId" or datatype == "Content" then twinOf(real.ClassName, key) else nil
+		local before, after
+		if twin then
+			_, before = read(real, twin)
+			after = if datatype == "ContentId" then roblox.Content.fromUri(new) else new.Uri or ""
+			real[twin] = after
+		end
 		if new ~= old and not quiet then
 			changed(real, key, new)
+		end
+		if twin and after ~= before and not quiet then
+			changed(real, twin, after)
 		end
 	end
 
@@ -404,7 +444,7 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 	local function selfOf(proxy: any, member: string): any
 		local real = reals[proxy]
 		if real == nil then
-			error(`Expected ':' not '.' calling member function {member}`, 3)
+			error(`Expected ':' not '.' calling member function {member}`, 0)
 		end
 		return real
 	end
@@ -483,7 +523,7 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 				and reflection.kind(real.ClassName, property) == nil
 				and not newer(real, property)
 			then
-				error(`{property} is not a valid property name.`, 2)
+				error(`{property} is not a valid property name.`, 0)
 			end
 			return signalIn(propertySignals, real, property, `{real.Name}.{property} changed`)
 		end,
@@ -526,6 +566,13 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 		end,
 	}
 
+	-- Each raises Lune's errors as the strings Roblox's engine raises.
+	for name, method in instanceMethods do
+		instanceMethods[name] = function(...: any): ...any
+			return datatypes.call(method, ...)
+		end
+	end
+
 	-- A stub's or built-in's spec-side view: it gets Lune's EnumItems and its own come back as the
 	-- stage's stand-ins, as a native method's do.
 	local crossings: { [Method]: Method } = weak()
@@ -533,7 +580,7 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 		local found = crossings[method]
 		if found == nil then
 			found = function(proxy: any, ...: any): ...any
-				return datatypes.outward(method(proxy, datatypes.inward(...)))
+				return datatypes.outward(datatypes.call(method, proxy, datatypes.inward(...)))
 			end
 			crossings[method] = found
 		end
@@ -560,9 +607,9 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 				method = function(proxy: any, ...: any): ...any
 					local target = reals[proxy]
 					if target == nil then
-						error(`Expected ':' not '.' calling member function {member}`, 2)
+						error(`Expected ':' not '.' calling member function {member}`, 0)
 					end
-					return wrapAll(target[member](target, unwrapAll(...)))
+					return wrapAll(datatypes.call(target[member], target, unwrapAll(...)))
 				end
 				nativeMethods[member] = method
 			end
@@ -603,20 +650,26 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 		if kind == "event" then
 			return signalIn(events, real, key, `{real.Name}.{key}`)
 		elseif kind == "callback" then
-			error(`{key} is a callback member of {class}; you can only set the callback value, get is not available`, 3)
+			error(`{key} is a callback member of {class}; you can only set the callback value, get is not available`, 0)
 		elseif kind == "method" then
 			return noStandIn(class, key)
 		end
 		local ok, value = read(real, key)
 		if ok then
 			return wrap(value)
+		elseif kind == "newer" then
+			error(
+				`{class}.{key} is newer than Lune's reflection database: it has no value in unit specs until code writes one, or stage:set gives it (or its class) one`,
+				3
+			)
 		elseif
-			string.find(tostring(value), "missing default value", 1, true)
+			kind == "readOnly"
+			or string.find(tostring(value), "missing default value", 1, true)
 			or string.find(tostring(value), "malformed property info", 1, true)
 		then
 			error(`{class}.{key} has no value in unit specs until the engine sets one: stage:set it, or its class`, 3)
 		end
-		error(`{key} is not a valid member of {class} "{real:GetFullName()}"`, 3)
+		error(`{key} is not a valid member of {class} "{real:GetFullName()}"`, 0)
 	end
 
 	local function newindex(real: any, key: string, value: any)
@@ -628,9 +681,9 @@ function membrane.new(game: any, hub: Signal.Hub, scheduler: Scheduler.Scheduler
 			byName[key] = value
 			return
 		elseif kind == "readOnly" then
-			error(`Unable to assign property {key}. Property is read only`, 3)
+			error(`Unable to assign property {key}. Property is read only`, 0)
 		elseif kind == "event" or kind == "method" then
-			error(`{key} is not a valid member of {class} "{real:GetFullName()}"`, 3)
+			error(`{key} is not a valid member of {class} "{real:GetFullName()}"`, 0)
 		end
 		write(real, key, value, false)
 		self.counts.writes += 1

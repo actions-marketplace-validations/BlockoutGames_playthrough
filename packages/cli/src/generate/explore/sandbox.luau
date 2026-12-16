@@ -363,19 +363,22 @@ function sandbox.methods(value: any): { Method }
 end
 
 -- A run's _G with loop ticks that stop a loop after LOOP_BUDGET of them, and what restarts the count.
+-- The thread that ran too long stays stopped at each tick after, so a loop that catches the error
+-- (`while true do pcall(work) end`) cannot start over; the next test runs on a thread of its own.
 function sandbox.globals(): ({ [any]: any }, () -> ())
 	local ticks = 0
+	local stopped: thread? = nil
 	local globals: { [any]: any } = {
 		[mutants.TICK] = function()
 			ticks += 1
-			if ticks > LOOP_BUDGET then
-				ticks = 0
+			if ticks > LOOP_BUDGET or stopped == coroutine.running() then
+				ticks, stopped = 0, coroutine.running()
 				error(HUNG, 0)
 			end
 		end,
 	}
 	return globals, function()
-		ticks = 0
+		ticks, stopped = 0, nil
 	end
 end
 

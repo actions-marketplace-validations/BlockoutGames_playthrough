@@ -1,7 +1,5 @@
 --!strict
 local process = require("@lune/process")
--- No colour codes, so the text can be compared.
-process.env.NO_COLOR = "1"
 
 local Playthrough = require("../../../packages/runtime/src")
 local Protocol = require("../../../packages/runtime/src/Shared/Protocol")
@@ -45,6 +43,16 @@ local function names(list: { discover.SpecFile }): string
 end
 
 return Playthrough.spec(function()
+	-- No colour codes while each test runs, so the text can be compared. Put back after, or the
+	-- runner prints every later spec file without colour.
+	local noColor = process.env.NO_COLOR
+	test.beforeEach(function()
+		process.env.NO_COLOR = "1"
+	end)
+	test.afterEach(function()
+		process.env.NO_COLOR = noColor
+	end)
+
 	test("a file with a failed test or no result runs again; a passing one does not", function()
 		expect(attempts.failed(result({ a = "passed", b = "failed" }))).toBe(true)
 		expect(attempts.failed(result({}, true))).toBe(true)

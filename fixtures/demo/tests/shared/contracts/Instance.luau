@@ -275,6 +275,19 @@ return function(test: any, expect: any, engine: () -> Engine)
 		expect(function()
 			folder.Parent = frame
 		end).toThrow("would result in circular reference")
+		-- pcall'd, each is a string, as code matches on it
+		local _, written = pcall(function()
+			(frame :: any).Nope = 1
+		end)
+		local _, read = pcall(function()
+			return (frame :: any).Nope
+		end)
+		local _, made = pcall(e.Instance.new, "Nope")
+		expect({ written, read, made }).toEqual({
+			'Nope is not a valid member of Frame "Workspace.Contract.Frame"',
+			'Nope is not a valid member of Frame "Workspace.Contract.Frame"',
+			'Unable to create an Instance of type "Nope"',
+		})
 		folder:Destroy()
 	end)
 

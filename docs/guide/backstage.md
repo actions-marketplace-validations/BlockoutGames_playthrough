@@ -3,8 +3,11 @@
 `Playthrough.backstage()` runs your game's own modules in Lune, on Backstage, a small Roblox
 engine. A stage is one side of the game: a server, or a client with its `LocalPlayer`. It has its
 own `game` built from your Rojo sourcemap (with the `$properties` your project file gives its
-instances: an Enum by name, numbers, strings, booleans, and `Vector3`, `Vector2` or `Color3` as
-arrays), its own module cache, its own clock. Unit specs only:
+instances, as Rojo reads them: an Enum by name, numbers, strings, booleans, `Vector3`, `Vector2`
+or `Color3` as arrays, a `CFrame` as 12 numbers, a `Font` by its fields, and the explicit forms
+such as `{ "CFrame": { "position": [...], "orientation": [...] } }`, `{ "UDim2": [[0.5, 10], [1,
+0]] }`, `{ "Enum": 288 }` or `{ "Color3uint8": [255, 0, 0] }`), its own module cache, its own
+clock. Unit specs only:
 at the integration and end-to-end levels the engine is real, and `backstage()` errors there.
 
 Backstage lives in [`packages/backstage`](../../packages/backstage) and needs nothing from the
@@ -47,7 +50,12 @@ expect(player:GetAttribute("Coins")).toBe(90)
   each as the same item, but a spec calling the stage's modules straight with an EnumItem passes
   `stage.Enum`'s (`stage.Enum.KeyCode.E`), which is the Enum the stage's code sees. Lune's own
   datatypes' fields (`font.Weight`) give Lune's. `GetDescendants` is in
-  tree order; a label's `ContentText` is its `Text` as a player reads it (rich text tags out); a
+  tree order; a label's `ContentText` is its `Text` as a player reads it (rich text tags out),
+  and its `LocalizedText` its `Text` (a stage translates nothing); an asset id (`Image`,
+  `SoundId`, `Texture`, `MeshId`...) reads Roblox's default, `""` but for the few Roblox fills (a
+  `Sky`'s, a `ScrollingFrame`'s images, a `ParticleEmitter`'s sparkles), and keeps in step with its
+  `Content` twin as Roblox does: `Image = "rbxassetid://1"` makes `ImageContent`
+  `Content.fromUri("rbxassetid://1")`, and the other way round; a
   ModuleScript the code made at run time runs its `Source` when required; a client's game `IsLoaded` (a server's says false, as Studio's does); the game is an unpublished
   place (`PlaceId`, `GameId`, `CreatorId`, `PlaceVersion` 0, `PrivateServerId` `""`) until `stage:set`
   says otherwise; and
@@ -58,7 +66,8 @@ expect(player:GetAttribute("Coins")).toBe(90)
   Workspace's spatial queries take them (below). `settings()` (also `stage.settings`) is
   Studio's GlobalSettings, with its `Network` settings, and in a `plugin = true` stage its
   `Studio` settings: stub `StudioTheme`'s `GetColor` for `settings().Studio.Theme`, and
-  `stage:fire` its `ThemeChanged`. `UserSettings():GetService("UserGameSettings")` has
+  `stage:fire` its `ThemeChanged`. `UserSettings():GetService("UserGameSettings")`, also
+  `UserSettings().GameSettings` (and the spec's `stage.UserSettings()`), has
   `SavedQualityLevel` (Automatic until code or `stage:set` changes it). `Random` (`new(seed?)`,
   `NextNumber`, `NextInteger`, `NextUnitVector`, `Shuffle`, `Clone`) gives one sequence per seed,
   its own, not Roblox's numbers; `FloatCurveKey`, `Path2DControlPoint` (with Path2D's
@@ -103,6 +112,17 @@ expect(player:GetAttribute("Coins")).toBe(90)
   `IsFocused`, `Focused`, `FocusLost(enterPressed, nil)` and UserInputService's
   `GetFocusedTextBox`, `TextBoxFocused` and `TextBoxFocusReleased`, one TextBox focused at a time
   per stage (nothing types or clicks: the spec calls these). The real ProfileStore runs on them.
+  What a client's startup calls (TopbarPlus and the like) answers as a desktop does:
+  GuiService's `GetGuiInset` (no inset: a stage has no top bar; stub it for one) and
+  `IsTenFootInterface` (false); ContextActionService's `BindAction`, `BindActionAtPriority`,
+  `UnbindAction` and `UnbindAllActions` bind nothing, as no key is ever pressed (a spy on
+  `BindAction` holds the handler to call), and `GetButton` is nil (no touch buttons);
+  TeleportService's `GetLocalPlayerTeleportData` and `GetArrivingTeleportGui` are nil,
+  `SetTeleportGui` is quiet, and `SetTeleportSetting` keeps what `GetTeleportSetting` reads
+  (nothing teleports: stub `TeleportAsync`). A Sound's `Play`, `Pause`, `Resume` and `Stop` set
+  `Playing`, `IsPlaying` and `IsPaused` (`Stop` also puts `TimePosition` back to 0) and fire
+  `Played`, `Paused`, `Resumed` and `Stopped` with its `SoundId`; there is no audio, so
+  `TimePosition` stands still and `Ended` fires only when the spec fires it.
 - **Several servers and their clients.** Stages made with one `Playthrough.cloud()` share its
   clock, DataStores, MessagingService and MemoryStoreService, as the servers of one game do. A
   client stage made with `server = serverStage` joins that server as a player; its remotes fire
@@ -157,10 +177,21 @@ Any engine method with no stand-in errors when called:
 Humanoid:MoveTo has no stand-in in unit specs: stage:stub it, or test this at the integration level
 ```
 
+What the engine refuses, it raises as Roblox does: a string with no script position in front,
+so code that matches on a `pcall`'s message (`Nope is not a valid member of Part
+"Workspace.Part"`, `Unable to create an Instance of type "Nope"`, `Unable to assign property
+AbsoluteSize. Property is read only`) sees the same text. Where Lune itself refuses (a value of
+the wrong type, a bad attribute name), the message is a string in Lune's words.
+
 A property the engine owns and Lune has no value for (`Humanoid.Health`, `AbsoluteSize`,
 `Player.UserId`) errors until the spec gives it one with `stage:set`; for instances the code makes
-itself, set the class: `stage:set("GuiBase2d", "AbsoluteSize", Vector2.new(380, 120))`. A stage has no physics
-simulation, rendering, replication, pathfinding, sound or web services: stub what your module calls, or test
+itself, set the class: `stage:set("GuiBase2d", "AbsoluteSize", Vector2.new(380, 120))`. A
+property Roblox has and Lune's reflection database is too old to know (`TextChannelWindow`'s
+`ShowAvatars` on Lune 0.10.5) takes code's writes and reads them back, with its change events;
+read before any write, it errors until `stage:set` gives the instance or its class a value. A
+class Lune cannot make at all (`UIBlur`) errors at `Instance.new`, saying so: mock the module
+that makes it, or test it at the integration level. A stage has no physics
+simulation, rendering, replication, pathfinding, audio or web services: stub what your module calls, or test
 it at the integration level.
 
 ## Pitfalls
@@ -178,6 +209,11 @@ it at the integration level.
   not freed while the mock lives. A soak that checks that players are freed calls the stub's
   `mockClear()` first. (Held weakly, a call's arguments would vanish whenever the collector ran,
   and `toHaveBeenCalledWith` would pass or fail from one run to the next.)
+- **Adding keys while iterating can visit different keys than on Roblox.** Luau leaves
+  `for k in next, t do t[other] = ... end` undefined when the loop adds keys, and its answer
+  depends on whether the code runs in a safe environment. Roblox runs scripts in one; Lune runs a
+  module with its own globals outside one, so such a loop can visit a different set of keys in a
+  unit spec. Collect the new keys in a second table and add them after the loop.
 
 ## The API
 
@@ -196,6 +232,7 @@ it at the integration level.
 | `stage:listeners(signal)` | How many connections are connected to an engine signal now (`stage:listeners(part.Touched)`). Code gets no `signal:GetConnections()`, as on Roblox, where no script has it. |
 | `stage:physics(part, values)` | Moves a part as physics does: `values` sets `CFrame`, `Position`, `AssemblyLinearVelocity`, `AssemblyAngularVelocity` with no change events; `Touched` and `TouchEnded` fire for contact it starts or ends. |
 | `stage:collision(part, pieces?)` | The collision geometry Roblox would read from a mesh the stage cannot: pieces `{ CFrame?, Size, Shape? }` in the part's space (`Shape` an `Enum.PartType`, `Block` by default), or nil for the part's box. Ignored while its `CollisionFidelity` is `Box`. |
+| `stage.UserSettings()` | The stage's `UserSettings()`, as its code calls it: `stage.UserSettings().GameSettings`. |
 | `stage.Enum` | The Enum the stage's code sees: its EnumItems for a spec to pass straight to the stage's modules. |
 | `stage.typeof(value)` | `typeof` as the stage's code sees it: `"Instance"` for a stage instance (a table in the spec's Lune), `"RBXScriptSignal"`, `"EnumItem"`, `"TweenInfo"`... |
 | `stage.task` | The stage's `task` (`spawn`, `defer`, `delay`, `wait`, `cancel`), for a spec to run code in a stage thread as the engine would: `stage.task.spawn(Service.start)` runs a service's loop, which then waits on the stage's clock. `spawn` and `wait` end as a stage call does; `defer` and `delay` only queue. |
@@ -206,7 +243,7 @@ it at the integration level.
 | `stage:purchase(player, productId)` | `ProcessReceipt` runs with Roblox's receipt; returns its decision. Not granted, the receipt is offered again (same `PurchaseId`) when the player joins again. |
 | `stage:dataStores()` | The cloud's DataStoreService, with `fail(method, message?, times?)`, `budget(requestType, n)` and `requests` ([Saves](../reference/api/remotes.md#saves)). |
 | `stage:output()` | What the stage's code printed and warned, and errors the engine logged: `{ { kind, text } }`. |
-| `stage:stats(mark?)` | `{ connections, threads, timers, instances, detached, requires, writes, writesBy, made }`: what is still live, for leak checks (`instances`: in the game; `detached`: what the code made, tweens too, that is out of the game and not destroyed, each with what is inside it, counted while Lune holds it, so one nothing refers to leaves the count when the collector frees it), and what the code did: `writes`, the properties it assigned (the same value counts; `stage:set` does not), `writesBy`, those writes by `"Class.Property"` (`writesBy["Frame.Visible"]`), and `made`, the instances it made with `Instance.new`, `Clone` or `TweenService:Create`, by class. Given an earlier `stats()` as `mark`, each count is the change since then and `writesBy` and `made` list only what changed since. |
+| `stage:stats(mark?)` | `{ connections, threads, timers, instances, detached, requires, writes, writesBy, made }`: what is still live, for leak checks (`instances`: in the game; `detached`: what the code made, tweens too, that is out of the game and not destroyed, each with what is inside it, counted while Lune holds it, so one nothing refers to leaves the count when the collector frees it), and what the code did: `writes`, the properties it assigned (the same value counts; `stage:set` does not), `writesBy`, those writes by `"Class.Property"` (`writesBy["Frame.Visible"]`), and `made`, the instances it made with `Instance.new`, `Clone` or `TweenService:Create`, by class. `requires` lists each module the stage loaded, once, as it finished loading: its file from the project root, or a ModuleScript made at run time by its full name, so a spec can say what a boot required (`expect(stage:stats().requires).toContain("src/client/Boot.luau")`). Given an earlier `stats()` as `mark`, each count is the change since then and `writesBy`, `made` and `requires` list only what changed since. |
 
 An error in code the stage runs (an event handler, a delayed thread) fails the stage call that
 ran it, so it fails the test; a spec that expects it says so with
@@ -322,5 +359,7 @@ against `{ game, Instance, advance }`. Playthrough's own unit run holds a stage 
 ([`tests/backstage/contracts.spec.luau`](../../tests/backstage/contracts.spec.luau)); the demo's
 integration run holds Studio to the same checks, with Roblox's `game`, `Instance` and `task.wait`.
 
-The events, methods and callbacks each class has come from Roblox's API dump: `lune run api`
-regenerates `packages/backstage/src/api.luau` from the Studio build of the day.
+The events, methods, callbacks, read-only properties and the properties newer than Lune each
+class has come from Roblox's API dump: `lune run api` regenerates
+`packages/backstage/src/api.luau` from the Studio build of the day (`lune run api --
+version-...` from a given build).

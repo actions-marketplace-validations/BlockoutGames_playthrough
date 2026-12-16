@@ -34,7 +34,19 @@ return Playthrough.spec(function()
 			expect(function()
 				return (lamp :: any)[1]
 			end).toThrow('1 is not a valid member of Part "Workspace.Lamp"')
-			expect(stage:stats().requires).toBe(2)
+			-- each module required, once, by file, as it finished loading: the lamp's module first
+			local requires = { "fixtures/backstage/src/shared/Format.luau", LAMP }
+			expect(stage:stats().requires).toEqual(requires)
+			local mark = stage:stats()
+			stage:require(LAMP) -- loaded already
+			stage:require(GLOBALS)
+			expect(stage:stats(mark).requires).toEqual({ GLOBALS })
+			-- a ModuleScript made at run time, by its full name
+			local made = stage.Instance.new("ModuleScript", stage.game:GetService("ReplicatedStorage"))
+			made.Name = "Made"
+			made.Source = "return 1"
+			stage:require(GLOBALS).require(made)
+			expect(stage:stats(mark).requires).toEqual({ GLOBALS, "ReplicatedStorage.Made" })
 		end)
 
 		test("builds the game with the properties the project file gives its instances", function()
@@ -43,6 +55,15 @@ return Playthrough.spec(function()
 			expect(workspace.PhysicsSteppingMethod).toBe(stage.Enum.PhysicsSteppingMethod.Adaptive)
 			expect(workspace.Gravity).toBe(100)
 			expect(stage.game:GetService("Lighting").Ambient).toBe(Color3.new(0.5, 0.25, 1))
+		end)
+
+		test("builds a project file that writes its values in Rojo's explicit forms", function()
+			local tree = assert(sourcemap.tree("fixtures/demo/default.project.json", "rojo"))
+			local stage = Stage.new({ runtime = "packages/runtime/src", tree = tree }, nil, Mock)
+			local baseplate = stage.game:GetService("Workspace").Baseplate
+			expect({ baseplate.CFrame, baseplate.Size }).toEqual(
+				{ CFrame.new(0, -1, 0), Vector3.new(256, 2, 256) } :: { any }
+			)
 		end)
 
 		test("gives each stage its own module cache", function()
@@ -412,7 +433,7 @@ return Playthrough.spec(function()
 			local stage = fixture()
 			expect(function()
 				return stage.game.ServerRegion
-			end).toThrow("ServerRegion is not a valid member of DataModel")
+			end).toThrow("DataModel.ServerRegion has no value in unit specs until the engine sets one") -- read-only on Roblox
 			local heard = {}
 			stage.game:GetPropertyChangedSignal("ServerRegion"):Connect(function()
 				table.insert(heard, stage.game.ServerRegion)
@@ -420,6 +441,31 @@ return Playthrough.spec(function()
 			stage:set(stage.game, "ServerRegion", "us-east")
 			stage:set(stage.game, "ServerRegion", "eu-west")
 			expect(heard).toEqual({ "us-east", "eu-west" })
+		end)
+
+		test("a property newer than Lune's database takes writes, and a class Lune lacks says what to do", function()
+			local stage = fixture({ signals = "immediate" })
+			local window = stage.Instance.new("TextChannelWindow") -- Lune knows Target, not ShowAvatars
+			expect(function()
+				return window.ShowAvatars
+			end).toThrow(
+				"TextChannelWindow.ShowAvatars is newer than Lune's reflection database: it has no value in unit specs until code writes one"
+			)
+			local heard = 0
+			window:GetPropertyChangedSignal("ShowAvatars"):Connect(function()
+				heard += 1
+			end)
+			window.ShowAvatars = true
+			expect(window.ShowAvatars).toBe(true)
+			expect(heard).toBe(1)
+			stage:set("TextChannelWindow", "UseDefaultFont", true)
+			expect(stage.Instance.new("TextChannelWindow").UseDefaultFont).toBe(true)
+			expect(function()
+				(window :: any).Nope = 1
+			end).toThrow('Nope is not a valid member of TextChannelWindow "TextChannelWindow"')
+			expect(function()
+				stage.Instance.new("UIBlur") -- Roblox has it; Lune 0.10.5 cannot make one
+			end).toThrow("UIBlur is newer than Lune's reflection database, so a stage cannot make one: stage:mock")
 		end)
 
 		test("stage calls refuse what is not one of the stage's instances or callbacks", function()
@@ -683,6 +729,63 @@ return Playthrough.spec(function()
 			expect(function()
 				stage.game:GetService("DataStoreService"):GetDataStore("Saves")
 			end).toThrow("DataStoreService can't be used from the client")
+		end)
+
+		test("answers a client's startup calls as a desktop does", function()
+			local stage = fixture({ side = "client", signals = "immediate" })
+			local g = stage:require(GLOBALS)
+			local service = function(name: string): any
+				return stage.game:GetService(name)
+			end
+			local gui = service("GuiService")
+			expect({ gui:GetGuiInset() }).toEqual({ Vector2.zero, Vector2.zero })
+			expect(gui:IsTenFootInterface()).toBe(false)
+
+			local actions = service("ContextActionService")
+			local bind = stage:stub("ContextActionService", "BindActionAtPriority")
+			local function handler() end
+			actions:BindAction("Menu", handler, false, g.Enum.KeyCode.M)
+			actions:BindActionAtPriority("Inventory", handler, true, 2000, g.Enum.KeyCode.I)
+			expect(bind).toHaveBeenCalledWith(actions, "Inventory", handler, true, 2000, g.Enum.KeyCode.I)
+			expect(actions:GetButton("Inventory")).toBeNil()
+			actions:UnbindAction("Menu")
+			actions:UnbindAllActions()
+
+			local teleport = service("TeleportService")
+			expect(teleport:GetLocalPlayerTeleportData()).toBeNil()
+			expect(teleport:GetArrivingTeleportGui()).toBeNil()
+			teleport:SetTeleportGui(stage.Instance.new("ScreenGui"))
+			expect(teleport:GetTeleportSetting("Lobby")).toBeNil()
+			teleport:SetTeleportSetting("Lobby", 3)
+			expect(teleport:GetTeleportSetting("Lobby")).toBe(3)
+
+			local sound = stage.Instance.new("Sound")
+			sound.SoundId = "rbxassetid://9"
+			sound.TimePosition = 4
+			expect({ sound.IsPlaying, sound.IsPaused, sound.TimeLength }).toEqual({ false, true, 0 } :: { any })
+			local heard = {}
+			for _, event in { "Played", "Paused", "Resumed", "Stopped" } do
+				sound[event]:Connect(function(id: string)
+					table.insert(heard, `{event} {id} {sound.Playing}`)
+				end)
+			end
+			sound:Play()
+			expect({ sound.Playing, sound.IsPlaying, sound.IsPaused }).toEqual({ true, true, false })
+			sound:Pause()
+			sound:Resume()
+			sound:Stop()
+			expect({ sound.Playing, sound.IsPlaying, sound.IsPaused, sound.TimePosition }).toEqual({
+				false,
+				false,
+				true,
+				0,
+			} :: { any })
+			expect(heard).toEqual({
+				"Played rbxassetid://9 true",
+				"Paused rbxassetid://9 false",
+				"Resumed rbxassetid://9 true",
+				"Stopped rbxassetid://9 false",
+			})
 		end)
 
 		test("refuses userId on the server and unknown options", function()
@@ -961,6 +1064,47 @@ return Playthrough.spec(function()
 	end)
 
 	describe("more of what code sees", function()
+		test("an engine error is a string with no script position, as Roblox's engine raises it", function()
+			local stage = fixture()
+			local g = stage:require(GLOBALS)
+			local part = stage.Instance.new("Part", stage.game:GetService("Workspace"))
+			local function problem(run: () -> ...any): any
+				local _, raised = pcall(run)
+				return raised
+			end
+			expect(problem(function()
+				(part :: any).Nope = 1
+			end)).toBe('Nope is not a valid member of Part "Workspace.Part"')
+			expect(problem(function()
+				return (part :: any).Nope
+			end)).toBe('Nope is not a valid member of Part "Workspace.Part"')
+			expect(problem(function()
+				(part :: any).Size = "big"
+			end)).toBe("Failed to convert from 'string' into 'Vector3'")
+			-- Lune's own errors arrive as its words, but as strings
+			for _, run in
+				{
+					function()
+						(part :: any).Position = "up"
+					end,
+					function()
+						part:SetAttribute("no spaces", 1)
+					end,
+					function()
+						part:FindFirstChild(nil :: any)
+					end,
+					function()
+						return g.Vector3.new("up")
+					end,
+					function()
+						return g.Enum.KeyCode.Nope
+					end,
+				}
+			do
+				expect(stage.typeof(problem(run))).toBe("string")
+			end
+		end)
+
 		test("a ModuleScript made at run time runs once as itself, and stage:mock replaces one", function()
 			local stage = fixture()
 			local G = stage:require(GLOBALS)
@@ -1019,6 +1163,8 @@ return Playthrough.spec(function()
 
 			local gameSettings = g.UserSettings():GetService("UserGameSettings")
 			expect(g.UserSettings()).toBe(g.UserSettings())
+			expect(g.UserSettings().GameSettings).toBe(gameSettings)
+			expect(stage.UserSettings()).toBe(g.UserSettings()) -- the spec reaches the stage's own
 			expect(gameSettings.SavedQualityLevel).toBe(g.Enum.SavedQualitySetting.Automatic)
 			local changed = 0
 			gameSettings:GetPropertyChangedSignal("SavedQualityLevel"):Connect(function()
@@ -1077,6 +1223,52 @@ return Playthrough.spec(function()
 			local content = g.Content.fromObject(stage.Instance.new("Capture"))
 			expect(content.SourceType).toBe(g.Enum.ContentSourceType.Object)
 			expect(content.Object.ClassName).toBe("Capture")
+		end)
+
+		test("asset ids read Roblox's defaults, and an image keeps Image and ImageContent in step", function()
+			local stage = fixture({ signals = "immediate" })
+			local g = stage:require(GLOBALS)
+			local new = stage.Instance.new
+			for _, read in
+				{
+					{ new("ImageLabel").Image, "" },
+					{ new("ImageButton").Image, "" },
+					{ new("ImageButton").HoverImage, "" },
+					{ new("ImageButton").PressedImage, "" },
+					{ new("Sound").SoundId, "" },
+					{ new("Decal").Texture, "" },
+					{ new("Texture").Texture, "" },
+					{ new("MeshPart").MeshId, "" },
+					{ new("Animation").AnimationId, "" },
+					{ new("VideoFrame").Video, "" },
+					{ new("ParticleEmitter").Texture, "rbxasset://textures/particles/sparkles_main.dds" },
+					{ new("ScrollingFrame").TopImage, "rbxasset://textures/ui/Scroll/scroll-top.png" },
+					{ new("Sky").SkyboxBk, "rbxasset://textures/sky/sky512_bk.tex" },
+				}
+			do
+				expect(read[1]).toBe(read[2])
+			end
+			local label = new("TextLabel")
+			label.Text = "Play"
+			expect(label.LocalizedText).toBe("Play")
+
+			local image = new("ImageLabel")
+			expect(image.ImageContent).toBe(g.Content.none)
+			local heard = {}
+			image:GetPropertyChangedSignal("ImageContent"):Connect(function()
+				table.insert(heard, image.Image) -- already in step
+			end)
+			image.Image = "rbxassetid://1"
+			expect(image.ImageContent).toBe(g.Content.fromUri("rbxassetid://1"))
+			image.ImageContent = g.Content.fromUri("rbxassetid://2")
+			expect(image.Image).toBe("rbxassetid://2")
+			image.Image = "rbxassetid://2" -- no change: no event
+			image.ImageContent = g.Content.none
+			expect(image.Image).toBe("")
+			expect(heard).toEqual({ "rbxassetid://1", "rbxassetid://2", "" })
+			local part = new("MeshPart")
+			stage:set(part, "MeshContent", g.Content.fromUri("rbxassetid://3"))
+			expect(part.MeshId).toBe("rbxassetid://3")
 		end)
 
 		test("settings() is one GlobalSettings with its Network settings", function()

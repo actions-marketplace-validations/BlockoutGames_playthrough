@@ -1,5 +1,5 @@
 --!strict
--- lune run genbench [-- --project <path>] [--static] [--no-hand] [--no-mutate] [--mutants <n>] [<module or folder>...]
+-- lune run genbench [-- --project <path>] [--static] [--no-hand] [--no-mutate] [--mutants <n>] [--budget <s>] [<module or folder>...]
 --
 -- Measures `playthrough generate`. For each module it writes the generated spec into
 -- .playthrough/genbench/ (never over a real spec), runs it alone, and reports: tests written, how
@@ -10,10 +10,16 @@
 -- project's folder, with its playthrough.toml. --mutants caps the mutants per module, picked
 -- evenly through the file. --no-hand skips the hand-written specs. --static measures the generator's --static mode. Results also go to
 -- .playthrough/genbench/results.json.
+--
+-- Each module is measured in a process of its own (this script with --one), given --budget seconds
+-- (1800 by default): one still running then is stopped and reported as skipped, so a module whose
+-- calls or mutants never end cannot stall the run.
 
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local process = require("@lune/process")
+local serde = require("@lune/serde")
+local task = require("@lune/task")
 local Protocol = require("../packages/runtime/src/Shared/Protocol")
 local common = require("../packages/cli/src/levels/common")
 local changed = require("../packages/cli/src/specs/changed")
@@ -72,6 +78,7 @@ if projectAt then
 	local result = process.exec("lune", { "run", script, "--", table.unpack(rawArgs) }, {
 		cwd = project,
 		stdio = "inherit",
+		env = { GENBENCH_SCRIPT = script },
 	})
 	process.exit(if result.ok then 0 else result.code)
 end
@@ -80,14 +87,27 @@ local mutate = not table.find(rawArgs, "--no-mutate")
 local static = table.find(rawArgs, "--static") ~= nil
 local withHand = not table.find(rawArgs, "--no-hand")
 local cap = math.huge
+local moduleBudget = 1800 -- seconds one module may take
+local one: string? = nil -- the module this run measures, as a child of the run of all
+local flags: { string } = {} -- what a child run is given
 local named: { string } = {}
 local index = 1
 while index <= #rawArgs do
 	local value = rawArgs[index]
 	if value == "--mutants" then
 		cap = tonumber(rawArgs[index + 1]) or error("--mutants takes a number")
+		table.insert(flags, value)
+		table.insert(flags, rawArgs[index + 1])
 		index += 1
-	elseif value ~= "--no-mutate" and value ~= "--static" and value ~= "--no-hand" then
+	elseif value == "--budget" then
+		moduleBudget = tonumber(rawArgs[index + 1]) or error("--budget takes a number of seconds")
+		index += 1
+	elseif value == "--one" then
+		one = rawArgs[index + 1] or error("--one takes a module")
+		index += 1
+	elseif value == "--no-mutate" or value == "--static" or value == "--no-hand" then
+		table.insert(flags, value)
+	else
 		table.insert(named, value)
 	end
 	index += 1
@@ -295,42 +315,9 @@ local function shown(value: number?): string
 	return if value then string.format("%.0f%%", value) else "-"
 end
 
-local rows = {}
-local totals =
-	{ tests = 0, compiled = 0, pass = 0, fail = 0, unloaded = 0, real = 0, weak = 0, todo = 0, left = 0, survivors = 0 }
-local sums = {
-	gen = { covered = 0, lines = 0, taken = 0, branches = 0, killed = 0, mutants = 0 },
-	hand = { covered = 0, lines = 0, taken = 0, branches = 0, killed = 0, mutants = 0 },
-}
-
-if fs.isDir(OUT) then
-	fs.removeDir(OUT)
-end
-
-local list = modules(if #named > 0 then named else CORPUS)
-
--- The whole hand-written unit suite, run once with every module measured, for coverage; for the
--- mutation score, the specs that require the module, as playthrough mutate picks them.
-local replace = {}
-for _, file in list do
-	local result = measured(file)
-	if result then
-		replace[file] = result.source
-	end
-end
-local started = os.clock()
-local hand = run(replace, handSpecs, math.huge)
-print(
-	string.format(
-		"hand-written unit suite: %d specs, %d passed, %d failed in %.0fs",
-		#handSpecs,
-		hand.pass,
-		hand.fail,
-		os.clock() - started
-	)
-)
-
-for _, file in list do
+-- One module's row: the generated spec's measures and the hand-written specs' mutation score
+-- (their coverage comes from the run of all). `handPassed` is the hand-written tests that passed.
+local function measure(file: string, handPassed: { [string]: { string } }): { [string]: any }
 	local row: { [string]: any } = { module = file }
 	tree, treeProblem = treeFor(file)
 	local specFile = (string.gsub(`{OUT}/{file}`, "%.luau$", ".spec.luau"))
@@ -373,8 +360,110 @@ for _, file in list do
 		mutation(file, picked, generated.passed, row.gen)
 	end
 	row.hand = blank()
+	mutation(file, changed.select(handSpecs, { file }), handPassed, row.hand)
+	return row
+end
+
+local function rowFile(file: string): string
+	return (string.gsub(`{OUT}/{file}`, "%.luau$", ".row.json"))
+end
+
+-- A child run: one module, its row written beside its spec.
+if one then
+	local handPassed = if fs.isFile(`{OUT}/hand.json`) then serde.decode("json", fs.readFile(`{OUT}/hand.json`)) else {}
+	local row = measure(one, handPassed)
+	fs.writeDir(string.match(rowFile(one), "^(.*)/") :: string)
+	fs.writeFile(rowFile(one), serde.encode("json", row))
+	process.exit(0)
+end
+
+-- One module's row, from a child run given `moduleBudget` seconds: one still running then is stopped.
+local script = process.env.GENBENCH_SCRIPT or paths.join(process.cwd, ".lune/genbench.luau")
+local function child(file: string): { [string]: any }
+	local startedAt = os.clock()
+	local ok, proc = pcall(process.create, "lune", { "run", script, "--", "--one", file, table.unpack(flags) })
+	if not ok then
+		return { module = file, problem = `skipped: lune did not start: {proc}` }
+	end
+	local said = ""
+	local function drain(stream: any, keep: boolean)
+		task.spawn(function()
+			while true do
+				local chunk = stream:read()
+				if chunk == nil or chunk == "" then
+					break
+				end
+				said = if keep then string.sub(said .. chunk, 1, 2000) else said
+			end
+		end)
+	end
+	drain(proc.stdout, false)
+	drain(proc.stderr, true)
+	local status: any = nil
+	task.spawn(function()
+		status = proc:status()
+	end)
+	while status == nil and os.clock() - startedAt < moduleBudget do
+		task.wait(0.2)
+	end
+	if status == nil then
+		pcall(proc.kill, proc)
+		return {
+			module = file,
+			seconds = os.clock() - startedAt,
+			problem = `skipped: still running after {moduleBudget} s (generating, its spec or its mutants never ended)`,
+		}
+	elseif not fs.isFile(rowFile(file)) then
+		local first = string.match(said, "[^\r\n]+") or `exit code {status.code}`
+		return { module = file, seconds = os.clock() - startedAt, problem = `skipped: its run failed: {first}` }
+	end
+	local row = serde.decode("json", fs.readFile(rowFile(file)))
+	row.elapsed = os.clock() - startedAt
+	return row
+end
+
+local rows = {}
+local totals =
+	{ tests = 0, compiled = 0, pass = 0, fail = 0, unloaded = 0, real = 0, weak = 0, todo = 0, left = 0, survivors = 0 }
+local sums = {
+	gen = { covered = 0, lines = 0, taken = 0, branches = 0, killed = 0, mutants = 0 },
+	hand = { covered = 0, lines = 0, taken = 0, branches = 0, killed = 0, mutants = 0 },
+}
+
+if fs.isDir(OUT) then
+	fs.removeDir(OUT)
+end
+
+local list = modules(if #named > 0 then named else CORPUS)
+
+-- The whole hand-written unit suite, run once with every module measured, for coverage; for the
+-- mutation score, the specs that require the module, as playthrough mutate picks them.
+local replace = {}
+for _, file in list do
+	local result = measured(file)
+	if result then
+		replace[file] = result.source
+	end
+end
+local started = os.clock()
+local hand = run(replace, handSpecs, math.huge)
+fs.writeDir(OUT)
+fs.writeFile(`{OUT}/hand.json`, serde.encode("json", hand.passed))
+print(
+	string.format(
+		"hand-written unit suite: %d specs, %d passed, %d failed in %.0fs",
+		#handSpecs,
+		hand.pass,
+		hand.fail,
+		os.clock() - started
+	)
+)
+
+for _, file in list do
+	local row = child(file)
+	row.tests = row.tests or 0
+	row.hand = row.hand or blank()
 	coverage(file, hand.hits, row.hand)
-	mutation(file, changed.select(handSpecs, { file }), hand.passed, row.hand)
 	table.insert(rows, row)
 
 	totals.tests += row.tests

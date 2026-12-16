@@ -2,7 +2,7 @@
 	"name": "playthrough",
 	"displayName": "Playthrough",
 	"description": "Run Roblox unit, integration and end-to-end tests from the Testing view, with failures at their line and coverage in the editor.",
-	"version": "0.2.1",
+	"version": "0.3.0",
 	"preview": true,
 	"publisher": "blockoutgames",
 	"license": "MIT",

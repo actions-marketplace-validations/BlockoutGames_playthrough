@@ -30,7 +30,8 @@ export type Modules = {
 	require: (path: string) -> any,
 	-- Every later require of `path` returns `value`; returns what puts the previous one back.
 	mock: (path: any, value: any) -> () -> (),
-	loaded: () -> number, -- modules loaded so far
+	-- Each module loaded so far, once: its file, or a ModuleScript made at run time by its full name.
+	loaded: () -> { string },
 }
 
 -- What the host gives every stage.
@@ -59,7 +60,7 @@ export type Stats = {
 	timers: number, -- delays and deferred threads pending
 	instances: number, -- in the game
 	detached: number, -- made by code, out of the game and not destroyed, while still held
-	requires: number, -- modules loaded
+	requires: { string }, -- the modules required, each once: its file (a module made at run time: its full name)
 	writes: number, -- properties code wrote
 	writesBy: { [string]: number }, -- those writes by "Class.Property"
 	made: { [string]: number }, -- instances code made (Instance.new, Clone), by class
@@ -140,6 +141,8 @@ function backstage.new(context: Context, given: Options?, Mock: any, Timers: any
 			require("@self/builtins/Plugin"),
 			require("@self/builtins/TextBox"),
 			require("@self/builtins/Settings"),
+			require("@self/builtins/Client"),
+			require("@self/builtins/Sound"),
 		} :: { (Engine.Engine) -> any }
 	do
 		for name, value in install(engine) or {} do
@@ -156,7 +159,15 @@ function backstage.new(context: Context, given: Options?, Mock: any, Timers: any
 
 	local Instance = table.freeze({
 		new = function(className: string, parent: any?): any
-			local real = roblox.Instance.new(className)
+			local created, real = pcall(roblox.Instance.new, className)
+			if not created and #reflection.lineage(className) > 0 then
+				error(
+					`{className} is newer than Lune's reflection database, so a stage cannot make one: stage:mock the module that makes it, or test this at the integration level`,
+					2
+				)
+			elseif not created then
+				error(`Unable to create an Instance of type "{className}"`, 0)
+			end
 			membrane.made(real)
 			local made = membrane.wrap(real)
 			if parent ~= nil then
@@ -278,6 +289,7 @@ function backstage.new(context: Context, given: Options?, Mock: any, Timers: any
 	self.Instance = Instance
 	self.plugin = plugin
 	self.settings = wrappedSettings
+	self.UserSettings = api.UserSettings -- as the stage's code calls it: stage.UserSettings().GameSettings
 	self.Enum = datatypes.stageGlobals.Enum
 	-- typeof as the stage's code sees it: in the spec's Lune a stage instance is a table.
 	self.typeof = stageTypeof
@@ -547,6 +559,8 @@ function backstage.new(context: Context, given: Options?, Mock: any, Timers: any
 					(stats :: any)[key] = value - (mark :: any)[key]
 				end
 			end
+			-- each module once, in load order: those after the mark's are new since
+			stats.requires = table.move(stats.requires, #mark.requires + 1, #stats.requires, 1, {})
 			for _, key in { "made", "writesBy" } do
 				local counts: { [string]: number? } = (stats :: any)[key]
 				for name, count in (mark :: any)[key] do
