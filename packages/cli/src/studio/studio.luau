@@ -23,7 +23,10 @@ function studio.find(configured: string?): string
 	local override = configured or process.env.PLAYTHROUGH_STUDIO
 	if override then
 		if not fs.isFile(override) then
-			error(`Roblox Studio is not at {override}`, 0)
+			error(
+				`Roblox Studio is not at {override}: fix --studio, [studio] path or PLAYTHROUGH_STUDIO, or unset it to find the installed one`,
+				0
+			)
 		end
 		return override
 	end

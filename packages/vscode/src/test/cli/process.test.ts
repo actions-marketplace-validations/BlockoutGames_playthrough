@@ -35,8 +35,31 @@ test("kill ends a run that ignores its closed input after the grace period", asy
 	const child = start([process.execPath, "-e", "setTimeout(() => {}, 60000)"], options);
 	setTimeout(child.kill, 300);
 	const started = Date.now();
-	assert.equal((await child.done).code, null);
+	// Ended by a signal (code null), or on Windows by taskkill (code 1).
+	assert.ok([null, 1].includes((await child.done).code));
 	assert.ok(Date.now() - started >= STOP_GRACE_MS);
+});
+
+test("a stuck run is ended with every process it started, as Studio sessions would be", async () => {
+	const script =
+		"const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });" +
+		"console.log(c.pid); setTimeout(() => {}, 60000)";
+	let printed = "";
+	const child = start([process.execPath, "-e", script], { ...options, onOutput: (text) => (printed += text) });
+	while (!/\d+\n/.test(printed)) await new Promise((resolve) => setTimeout(resolve, 50));
+	const grandchild = Number(printed.trim());
+	child.kill();
+	await child.done;
+	const alive = () => {
+		try {
+			process.kill(grandchild, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	for (let tries = 0; alive() && tries < 40; tries++) await new Promise((resolve) => setTimeout(resolve, 50));
+	assert.equal(alive(), false);
 });
 
 test("resolveCommand finds a bare name on PATH, never in the working folder", () => {

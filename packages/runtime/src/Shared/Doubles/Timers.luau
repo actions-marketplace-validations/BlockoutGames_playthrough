@@ -170,10 +170,6 @@ function Timers.useReal()
 	table.clear(clocks)
 end
 
-function Timers.isFake(): boolean
-	return fake
-end
-
 -- Moves the clock on, running each timer that falls due on the way, in order.
 function Timers.advance(seconds: number)
 	assert(type(seconds) == "number" and seconds >= 0, "advance(seconds): seconds must be 0 or more")

@@ -419,7 +419,7 @@ return Playthrough.spec(function()
 			expect(ok).toBe(false)
 			expect(problem).toBe("Roblox Studio runs on Windows and macOS only; run Playthrough there")
 			ok, problem = pcall(studio.find, `{machine.root}/nowhere.exe`)
-			expect(problem).toBe(`Roblox Studio is not at {machine.root}/nowhere.exe`)
+			expect(problem).toContain(`Roblox Studio is not at {machine.root}/nowhere.exe: fix --studio`)
 			machine.process.env.PLAYTHROUGH_STUDIO = machine.installStudio()
 			expect(studio.find(nil)).toBe(machine.process.env.PLAYTHROUGH_STUDIO)
 			machine.process.env.PLAYTHROUGH_STUDIO = nil

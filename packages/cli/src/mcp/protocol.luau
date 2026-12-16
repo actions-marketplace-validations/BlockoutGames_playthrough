@@ -26,7 +26,6 @@ protocol.PARSE_ERROR = -32700
 protocol.INVALID_REQUEST = -32600
 protocol.METHOD_NOT_FOUND = -32601
 protocol.INVALID_PARAMS = -32602
-protocol.INTERNAL_ERROR = -32603
 protocol.UNSUPPORTED_VERSION = -32022
 
 export type Schema = { [string]: any }

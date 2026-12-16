@@ -116,7 +116,7 @@ function config.load(path: string?, env: { [string]: string? }?): Config
 		end
 		options.apply(decoded :: any, file, loaded :: any, loaded.sources)
 	elseif path then
-		error(`{file} does not exist`, 0)
+		error(`{file} does not exist: check the path given to --config`, 0)
 	end
 	options.applyEnv(env or process.env, loaded :: any, loaded.sources)
 	return loaded

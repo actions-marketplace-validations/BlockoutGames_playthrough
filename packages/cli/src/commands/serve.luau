@@ -39,6 +39,10 @@ return {
 
 		-- The results of the plugin's current run, written as a report when it finishes.
 		local batch: { any } = {}
+		-- The plugin keeps no connection: it is watching while it asks for changes, and has
+		-- stopped when it has asked nothing for this many seconds (a run's results count as asking).
+		local QUIET = 120
+		local watching, quiet = false, 0
 		local handle = server.handler(settings, {
 			version = embedded.version or "dev",
 			onResult = function(result)
@@ -48,21 +52,28 @@ return {
 						break
 					end
 				end
+				if #batch == 0 then
+					print(terminal.serveRun())
+				end
 				table.insert(batch, result)
 				terminal.printFile(result)
-				print(terminal.summary({ result }, result.seconds or 0))
 			end,
 			onFinish = function(seconds)
 				if #batch == 0 then
 					return nil
 				end
 				local index = site.write(settings.report.folder, document.new("end-to-end", batch, seconds))
+				print(terminal.summary(batch, seconds))
 				batch = {}
-				print(`  Report: {index} (open it with playthrough show-report)`)
+				print(`\n  Report: {index} (open it with playthrough show-report)`)
 				return index
 			end,
 			changes = function(since)
-				return watcher.changes(since)
+				local found = watcher.changes(since)
+				if #found.files > 0 then
+					print(terminal.serveChanged(found.files))
+				end
+				return found
 			end,
 			open = function(file, line)
 				return opener.atLine(paths.native(file), line)
@@ -77,6 +88,13 @@ return {
 		net.serve(port, {
 			address = "http://127.0.0.1",
 			handleRequest = function(request)
+				quiet = 0
+				if request.path == "/api/info" then
+					print(terminal.serveStatus("connected"))
+				elseif request.path == "/api/changes" and not watching then
+					watching = true
+					print(terminal.serveStatus("watching"))
+				end
 				return handle({
 					method = request.method,
 					path = request.path,
@@ -86,13 +104,22 @@ return {
 				})
 			end,
 		})
-		print(`playthrough serve: listening on localhost:{port} for the Studio plugin (Ctrl+C to stop)`)
-		print(`specs: {settings.run.specs}  project: {settings.project}  watching: {table.concat(roots, ", ")}`)
+		print(terminal.serveHeader(`localhost:{port}`, {
+			{ "specs", settings.run.specs },
+			{ "project", settings.project },
+			{ "watching", table.concat(roots, ", ") },
+		}))
+		print(terminal.serveStatus("waiting"))
 		-- main exits when a command returns, so serve scans for saves here until it is stopped: one
 		-- thread, so stopping it leaves nothing running.
 		while true do
 			task.wait(1)
 			pcall(watcher.scan)
+			quiet += 1
+			if watching and #batch == 0 and quiet > QUIET then
+				watching = false
+				print(terminal.serveStatus("stopped"))
+			end
 		end
 	end,
 }

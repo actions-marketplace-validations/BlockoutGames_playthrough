@@ -184,11 +184,23 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - name: The CLI checksums the extension installs by
+        # The extension downloads the zip for its platform and refuses one whose SHA-256 is not here.
+        run: |
+          mkdir -p packages/vscode/release
+          for target in windows-x86_64 windows-aarch64 macos-x86_64 macos-aarch64 linux-x86_64 linux-aarch64; do
+            echo "$target $(sha256sum "dist/playthrough-$VERSION-$target.zip" | cut -d' ' -f1)"
+          done | jq -Rn --arg version "$VERSION" '{version: $version, sha256: ([inputs | split(" ") | {(.[0]): .[1]}] | add)}' \
+            > packages/vscode/release/checksums.json
+          # Six hashes of 64 hex digits, or the release stops here.
+          jq -e '(.sha256 | length) == 6 and all(.sha256[]; test("^[0-9a-f]{64}$"))' packages/vscode/release/checksums.json
       - name: Build the VS Code extension
         working-directory: packages/vscode
         run: |
           npm ci --ignore-scripts
           npm run package -- -o "../../dist/playthrough-vscode-$VERSION.vsix"
+          # The checksums must have gone in, or the extension could not install the CLI.
+          unzip -l "../../dist/playthrough-vscode-$VERSION.vsix" | grep -q 'extension/release/checksums.json'
 
       - name: Attach the files and publish the release
         env:
@@ -237,6 +249,8 @@ jobs:
 
   # Trusted publishing: vsce and ovsx trade this job's OIDC token for a short-lived store token.
   # Only this job may ask for one, and it installs nothing but the two pinned publishing tools.
+  # The VS Marketplace refuses an extension or publisher whose metadata says "Roblox" ("suspicious
+  # content"), so packages/vscode/package.json's description and keywords say Luau instead.
   marketplace:
     needs: release
     runs-on: ubuntu-latest
@@ -248,8 +262,8 @@ jobs:
         with:
           name: vsix
       - name: Publish to the Visual Studio Marketplace
-        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath ./*.vsix
+        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath ./*.vsix
       - name: Publish to Open VSX
         # Runs even when the Marketplace refused, so one store's trouble does not hold up the other.
         if: ${{ !cancelled() }}
-        run: npx --yes ovsx@1.5.0 publish --trusted-publishing ./*.vsix
+        run: npx --yes ovsx@1.5.0 publish --trusted-publishing --skip-duplicate ./*.vsix

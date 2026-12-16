@@ -1,8 +1,8 @@
 {
 	"name": "playthrough",
 	"displayName": "Playthrough",
-	"description": "Run Roblox unit, integration and end-to-end tests from the Testing view, with failures at their line and coverage in the editor.",
-	"version": "0.3.0",
+	"description": "Run Luau unit, integration and end-to-end tests from the Testing view, with failures at their line and coverage in the editor.",
+	"version": "0.4.0",
 	"preview": true,
 	"publisher": "blockoutgames",
 	"license": "MIT",
@@ -25,7 +25,6 @@
 		"Snippets"
 	],
 	"keywords": [
-		"roblox",
 		"luau",
 		"lune",
 		"testing",
@@ -49,7 +48,9 @@
 		}
 	},
 	"activationEvents": [
-		"workspaceContains:playthrough.toml"
+		"workspaceContains:playthrough.toml",
+		"workspaceContains:default.project.json",
+		"workspaceContains:*.project.json"
 	],
 	"scripts": {
 		"build": "tsc -p .",
@@ -114,6 +115,116 @@
 				"command": "playthrough.toggleServe",
 				"title": "Toggle Serve",
 				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.installCli",
+				"title": "Install or Update the Command-Line Tool",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.runAll",
+				"title": "Run All Tests",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.runUnit",
+				"title": "Run Unit Tests",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.runIntegration",
+				"title": "Run Integration Tests",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.runE2e",
+				"title": "Run End-to-End Tests",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.runMatching",
+				"title": "Run Tests Matching…",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.runChanged",
+				"title": "Run Changed Tests",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.runWithCoverage",
+				"title": "Run Tests With Coverage",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.mutateFile",
+				"title": "Find Untested Logic in This File",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.mutateFolder",
+				"title": "Find Untested Logic in This Folder",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.inspect",
+				"title": "Inspect This Module",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.survey",
+				"title": "Survey the Game",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.surveyWrite",
+				"title": "Survey and Write Specs",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.showConfig",
+				"title": "Show Resolved Settings",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.initRuntime",
+				"title": "Add the Runtime Only",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.initAgents",
+				"title": "Add AI Agent Setup",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.hooksInstall",
+				"title": "Install Git Hooks",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.hooksUninstall",
+				"title": "Remove Git Hooks",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.mergeReports",
+				"title": "Merge Reports…",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.setupMcp",
+				"title": "Set Up the MCP Server for Copilot",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.version",
+				"title": "Show Version",
+				"category": "Playthrough"
+			},
+			{
+				"command": "playthrough.menu",
+				"title": "Show Menu",
+				"category": "Playthrough"
 			}
 		],
 		"menus": {
@@ -137,6 +248,14 @@
 				{
 					"command": "playthrough.toggleServe",
 					"when": "false"
+				},
+				{
+					"command": "playthrough.mutateFile",
+					"when": "editorLangId == luau || editorLangId == lua"
+				},
+				{
+					"command": "playthrough.inspect",
+					"when": "editorLangId == luau || editorLangId == lua"
 				}
 			],
 			"editor/context": [
@@ -145,6 +264,35 @@
 					"when": "editorLangId == luau || editorLangId == lua",
 					"group": "navigation@90"
 				}
+			],
+			"explorer/context": [
+				{
+					"command": "playthrough.mutateFolder",
+					"when": "explorerResourceIsFolder && playthrough.configured",
+					"group": "playthrough@1"
+				}
+			],
+			"view/title": [
+				{
+					"command": "playthrough.runChanged",
+					"when": "view == workbench.view.testing && playthrough.configured",
+					"group": "playthrough@1"
+				},
+				{
+					"command": "playthrough.runMatching",
+					"when": "view == workbench.view.testing && playthrough.configured",
+					"group": "playthrough@2"
+				},
+				{
+					"command": "playthrough.showReport",
+					"when": "view == workbench.view.testing && playthrough.configured",
+					"group": "playthrough@3"
+				},
+				{
+					"command": "playthrough.doctor",
+					"when": "view == workbench.view.testing && playthrough.configured",
+					"group": "playthrough@4"
+				}
 			]
 		},
 		"configuration": {
@@ -152,9 +300,9 @@
 			"properties": {
 				"playthrough.command": {
 					"type": "string",
-					"default": "playthrough",
+					"default": "",
 					"scope": "machine-overridable",
-					"markdownDescription": "The command that runs the Playthrough CLI. Words are split on spaces; quote a word that holds one. For example `lune run packages/cli/src/main.luau --` to run the CLI from source."
+					"markdownDescription": "The command that runs the Playthrough CLI. Leave it empty to use `playthrough` on PATH (as Rokit installs it), else the copy the extension installs. Words are split on spaces; quote a word that holds one. For example `lune run packages/cli/src/main.luau --` to run the CLI from source."
 				},
 				"playthrough.env": {
 					"type": "object",
@@ -176,7 +324,14 @@
 				"properties": {
 					"command": {
 						"type": "string",
-						"description": "The playthrough command: serve, init, doctor or survey."
+						"description": "The playthrough command, such as serve, init, doctor, survey or mutate."
+					},
+					"args": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The command's arguments."
 					}
 				}
 			}
@@ -195,6 +350,95 @@
 			{
 				"language": "lua",
 				"path": "./snippets/luau.json"
+			}
+		],
+		"problemMatchers": [
+			{
+				"name": "playthrough-mutate",
+				"owner": "playthrough-mutate",
+				"source": "playthrough mutate",
+				"severity": "warning",
+				"fileLocation": [
+					"relative",
+					"${workspaceFolder}"
+				],
+				"pattern": [
+					{
+						"regexp": "^(\\S.*?\\.luau?): \\d+ of \\d+ mutants caught",
+						"file": 1
+					},
+					{
+						"regexp": "^  line (\\d+): (.+ survived)",
+						"line": 1,
+						"message": 2,
+						"loop": true
+					}
+				]
+			}
+		],
+		"walkthroughs": [
+			{
+				"id": "start",
+				"title": "Get Started with Playthrough",
+				"description": "From no tests to a passing one, without a terminal.",
+				"steps": [
+					{
+						"id": "install",
+						"title": "Get the command-line tool",
+						"description": "Playthrough runs your tests with its command-line tool. The extension finds one on PATH, or installs its own copy.\n[Install the command-line tool](command:playthrough.installCli)",
+						"media": {
+							"markdown": "walkthrough/install.md"
+						},
+						"completionEvents": [
+							"onContext:playthrough.cliReady"
+						]
+					},
+					{
+						"id": "init",
+						"title": "Set up the project",
+						"description": "Adds playthrough.toml, a spec for each level and the runtime.\n[Set up project](command:playthrough.init)",
+						"media": {
+							"markdown": "walkthrough/init.md"
+						},
+						"completionEvents": [
+							"onContext:playthrough.configured",
+							"onCommand:playthrough.init"
+						]
+					},
+					{
+						"id": "doctor",
+						"title": "Check setup",
+						"description": "Checks everything a run needs, and says how to fix what is missing.\n[Check setup](command:playthrough.doctor)",
+						"media": {
+							"markdown": "walkthrough/doctor.md"
+						},
+						"completionEvents": [
+							"onCommand:playthrough.doctor"
+						]
+					},
+					{
+						"id": "run",
+						"title": "Run your first test",
+						"description": "Unit tests run in seconds, with no Studio. Results show in the Testing view.\n[Run unit tests](command:playthrough.runUnit)",
+						"media": {
+							"markdown": "walkthrough/run.md"
+						},
+						"completionEvents": [
+							"onContext:playthrough.ranTests"
+						]
+					},
+					{
+						"id": "report",
+						"title": "Open the report",
+						"description": "Every run writes an HTML report: results, logs and coverage.\n[Show report](command:playthrough.showReport)",
+						"media": {
+							"markdown": "walkthrough/report.md"
+						},
+						"completionEvents": [
+							"onCommand:playthrough.showReport"
+						]
+					}
+				]
 			}
 		]
 	},

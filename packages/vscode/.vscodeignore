@@ -4,6 +4,5 @@ out/**/*.map
 node_modules/**
 tsconfig.json
 .gitignore
-DOCS-DRAFT.md
 *.vsix
 schemas/**

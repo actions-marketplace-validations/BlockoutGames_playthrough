@@ -414,14 +414,16 @@ playthrough merge-reports shard-1 shard-2 shard-3 --report merged
 
 Lets the [Studio plugin](../tools/plugin.md) run this project's end-to-end specs in the Studio you have
 open. It listens on `localhost:34873` (`--port` to change it), reads the spec files and the
-runtime from disk for each run, and prints each spec file's result as `playthrough run` does.
+runtime from disk for each run, and prints each spec file's result as `playthrough run` does,
+then the run's totals. A status line tells when the plugin connects, starts watching (with the
+files each save changed) and stops watching.
 The plugin's **Save as spec** writes a recording through it as a new spec in the e2e folder,
 never over a file and never outside the project.
 It runs until stopped with Ctrl+C. Options: `--config`, `--port`.
 
 ## `playthrough init`
 
-Writes `playthrough.toml` (every default written out), an example spec in each level's folder
+Writes a `playthrough.toml` that sets nothing (every default fits the usual layout), an example spec in each level's folder
 (`tests/unit`, `tests/integration`, `tests/e2e`), a minimal `default.project.json` when the
 folder has no Rojo project, and the runtime at `runtime` (`DevPackages/Playthrough`) when nothing
 is there, for specs' requires and editor types. It adds `.playthrough/` to `.gitignore`, and sets

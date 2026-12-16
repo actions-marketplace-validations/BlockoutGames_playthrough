@@ -255,6 +255,7 @@ function system.install(name: string): any
 		net = net,
 		fs = disk,
 		stdio = stdio,
+		task = task,
 		programs = {} :: { [string]: (arguments: { string }, options: any) -> Result },
 		servers = {} :: { [number]: any },
 		taken = {} :: { [number]: boolean }, -- ports in use by something else

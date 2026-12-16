@@ -23,6 +23,8 @@
 			"extra-files": [
 				{ "type": "generic", "path": "packages/runtime/src/init.luau" },
 				{ "type": "generic", "path": "docs/guide/installation.md" },
+				{ "type": "generic", "path": "docs/tools/ci.md" },
+				{ "type": "generic", "path": "docs/tools/git.md" },
 				{ "type": "json", "path": "packages/vscode/package.json", "jsonpath": "$.version" }
 			]
 		}

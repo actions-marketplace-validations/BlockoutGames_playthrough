@@ -11,6 +11,11 @@ rokit add BlockoutGames/playthrough
 Already use Rokit? That line is all you need: skip to [Set up your game](#set-up-your-game). New to
 it? Follow **A** below. Prefer not to use a tool manager? **B** downloads the program instead.
 
+Use VS Code and would rather not use a terminal? Install the
+[Playthrough extension](../tools/vscode.md): when it finds no `playthrough`, it offers to install
+its own copy, checked against the release's checksum, and its walkthrough sets up your game. A
+project pinned with Rokit still runs its pinned version, in the editor and in CI.
+
 ## Before you start
 
 - **A computer running Windows or macOS** with **[Roblox Studio](https://create.roblox.com/landing)**
@@ -87,7 +92,7 @@ aftman add BlockoutGames/playthrough
 
 ```toml [Foreman (foreman.toml)]
 [tools]
-playthrough = { source = "BlockoutGames/playthrough", version = "0.3.0" }
+playthrough = { source = "BlockoutGames/playthrough", version = "0.4.0" }
 ```
 
 :::

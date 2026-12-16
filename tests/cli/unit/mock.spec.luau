@@ -101,6 +101,19 @@ return Playthrough.spec(function()
 			expect(printed).toHaveBeenCalledWith("HI")
 		end)
 
+		test("a datatype constructor is spied on with stubGlobal, calling through to the stage's", function()
+			local made = Playthrough.jest.fn(RaycastParams.new)
+			Playthrough.stubGlobal("RaycastParams", { new = made })
+			local stage = Playthrough.backstage()
+			local floor = stage.Instance.new("Part")
+			floor.Anchored = true
+			floor.Parent = stage.game.Workspace
+			local aim = stage:require("tests/cli/unit/mocking/Aim")
+			expect(aim(Vector3.new(0, 10, 0), {}).Instance).toBe(floor)
+			expect(aim(Vector3.new(0, 10, 0), { floor })).toBeNil()
+			expect(made).toHaveBeenCalledTimes(2)
+		end)
+
 		test("stage:spy calls through, and a value still replaces", function()
 			local stage = Playthrough.backstage()
 			stage:mock("@lune/process", {

@@ -106,7 +106,6 @@ return Playthrough.spec(function()
 	end)
 
 	test("real timers pass through, and the module's own task is the fake one", function()
-		expect(Timers.isFake()).toBe(false)
 		expect(fakeOs.clock()).toBeCloseTo(os.clock(), 1)
 		-- This spec's `task` is the one `playthrough test` gives every module outside the runtime.
 		expect(task).toBe(fakeTask)
@@ -160,7 +159,7 @@ return Playthrough.spec(function()
 			}
 		)
 		expect(results[1].status).toBe("passed")
-		expect(Timers.isFake()).toBe(false)
+		expect(fakeOs.clock()).toBeCloseTo(os.clock(), 1) -- real again after the run
 	end)
 
 	test("fake timers move the clock of each stage the spec made, as they move their own", function()

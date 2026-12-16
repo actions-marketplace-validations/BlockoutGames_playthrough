@@ -39,8 +39,21 @@ local COMMANDS: { Command } = {
 	require("./commands/mcp") :: Command,
 }
 
-local function optionLines(names: { string }, command: string): { string }
+-- `rows` ({ left, right }) as lines, the right column lined up one space past the longest left.
+local function columns(rows: { { string } }): { string }
+	local width = 0
+	for _, row in rows do
+		width = math.max(width, #row[1])
+	end
 	local lines = {}
+	for _, row in rows do
+		table.insert(lines, `  {row[1]}{string.rep(" ", width + 2 - #row[1])}{row[2]}`)
+	end
+	return lines
+end
+
+local function optionLines(names: { string }, command: string): { string }
+	local rows = {}
 	for _, name in names do
 		for _, option in args.OPTIONS do
 			if option.name == name then
@@ -50,25 +63,23 @@ local function optionLines(names: { string }, command: string): { string }
 					elseif option.optional then `--{name}[=<{option.value}>]`
 					elseif option.value then `--{name} <{option.value}>`
 					else `--{name}`
-				table.insert(lines, `  {flag}{string.rep(" ", math.max(1, 20 - #flag))}{option.description}`)
+				table.insert(rows, { flag, option.description })
 			end
 		end
 	end
-	return lines
+	return columns(rows)
 end
 
 local function help(): string
 	local lines = { "playthrough: unit, integration and end-to-end tests for Roblox games.", "", "Usage" }
+	local rows = {}
 	for _, command in COMMANDS do
-		local usage = `playthrough {command.usage}`
-		table.insert(lines, `  {usage}{string.rep(" ", math.max(1, 40 - #usage))}{command.summary}`)
+		table.insert(rows, { `playthrough {command.usage}`, command.summary })
 	end
-	table.insert(
-		lines,
-		"  playthrough completions <shell>         Print shell completions: bash, zsh, fish, powershell"
-	)
-	table.insert(lines, "  playthrough help                        Show this")
-	table.insert(lines, "  playthrough --version                   Print the version")
+	table.insert(rows, { "playthrough completions <shell>", "Print shell completions: bash, zsh, fish, powershell" })
+	table.insert(rows, { "playthrough help", "Show this" })
+	table.insert(rows, { "playthrough --version", "Print the version" })
+	table.move(columns(rows), 1, #rows, #lines + 1, lines)
 	-- Each option list once: commands with the same options share a heading, and a command that
 	-- takes all of an earlier one's options lists only its own.
 	local shown: { Command } = {}

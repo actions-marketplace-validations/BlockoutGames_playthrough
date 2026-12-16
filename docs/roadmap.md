@@ -68,26 +68,27 @@ command and one report. Specs already written for another framework keep working
     run by `playthrough test`, and its results and coverage join the one report and the exit code.
   - Playthrough writes JUnit, JSON, lcov, Cobertura and Istanbul for tools that read results.
 
-## 0.1.0: what each part adds
+## What each part adds
 
 Playthrough ships as four things and a command: the **runtime** (what specs
 require: built into the CLI, which `init` copies into the project), the **CLI** (a Rokit tool), the **Studio plugin** and the **VS Code extension**. This is
-the plan for the first release, by part. Each item gets a doc section and a spec.
+what each part has. Every row is shipped, with a doc section and a spec, unless it says
+**Planned**.
 
 ### Runtime
 
 | Feature | What it gives a spec |
 | ------- | -------------------- |
 | **Fixtures** | `test.extend` makes a `test` whose tests receive values set up and torn down for them (a shop with stock, a player with coins), shared across files. |
-| **Matrices** | A spec's `matrix` runs it once per combination (`network = { "wifi", "3g" }`, `clients = { 1, 2 }`), each named for its values. |
-| **Perf budgets** | Shipped: `expect(fn).toFinishWithin(seconds)`, and a spec's `budgets` (frame time, memory, data sent) checked on every client through each test. |
-| **Accessibility checks** | Shipped: `expect(locator).toBeAccessible()`: text contrast, text size, truncated text and small touch targets, each issue with the element's path. |
-| **Screen snapshots** | Shipped: `expect(locator).toMatchScreenSnapshot()`: the element's outline (what the trace shows) kept beside the spec and compared on every run. |
+| **Matrices** | Planned: a spec's `matrix` runs it once per combination (`network = { "wifi", "3g" }`, `clients = { 1, 2 }`), each named for its values. |
+| **Perf budgets** | `expect(fn).toFinishWithin(seconds)`, and a spec's `budgets` (frame time, memory, data sent) checked on every client through each test. |
+| **Accessibility checks** | `expect(locator).toBeAccessible()`: text contrast, text size, truncated text and small touch targets, each issue with the element's path. |
+| **Screen snapshots** | `expect(locator).toMatchScreenSnapshot()`: the element's outline (what the trace shows) kept beside the spec and compared on every run. |
 | **Snapshots** | `expect(value).toMatchSnapshot()` for any value, in Playthrough and Jest-Lua specs; `--update-snapshots` rewrites them. |
 | **Fake timers** | `jest.useFakeTimers()`, `advanceTimersByTime`, `runAllTimers`: `task.delay` and `task.wait` without waiting. |
-| **Engine stand-ins** | Unit specs get `Vector3`, `Vector2`, `CFrame`, `Color3`, `UDim2`, `Instance.new` trees with attributes and signals, and `task`, so more of a game's modules run in Lune. |
-| **Remo names** | Shipped: remote recording and firing by Remo's names (`"shop.buy"`) as well as instance paths. |
-| **Ordered DataStores** | Shipped: `GetOrderedDataStore` in the in-memory stores, with sorted pages, for leaderboards. |
+| **Backstage** | `Playthrough.backstage()`: a small Roblox engine for unit specs, so a game's own modules run in Lune ([Backstage](guide/backstage.md)). |
+| **Remo names** | remote recording and firing by Remo's names (`"shop.buy"`) as well as instance paths. |
+| **Ordered DataStores** | `GetOrderedDataStore` in the in-memory stores, with sorted pages, for leaderboards. |
 
 ### CLI (Rokit: `BlockoutGames/playthrough`)
 
@@ -106,12 +107,12 @@ the plan for the first release, by part. Each item gets a doc section and a spec
 
 | Feature | What it does |
 | ------- | ------------ |
-| **Test explorer** | Shipped: each test as a row, run one test, jump to its line, rerun failures. |
-| **Watch** | Shipped: a changed file reruns the specs. |
-| **Coverage** | Shipped: each script's coverage, and its uncovered lines a click away. |
-| **Locator picker** | Shipped: pick an element in the Explorer or by a click in a play session and get the three best locators for it, ready to paste. |
-| **Recorder** | Shipped: play the game and get spec code for what you clicked, typed and triggered, with text checks. |
-| **Creator Store** | Publish the plugin so it installs with a click. |
+| **Test explorer** | each test as a row, run one test, jump to its line, rerun failures. |
+| **Watch** | a changed file reruns the specs. |
+| **Coverage** | each script's coverage, and its uncovered lines a click away. |
+| **Locator picker** | pick an element in the Explorer or by a click in a play session and get the three best locators for it, ready to paste. |
+| **Recorder** | play the game and get spec code for what you clicked, typed and triggered, with text checks. |
+| **Creator Store** | Planned: publish the plugin so it installs with a click. |
 
 ### VS Code extension
 

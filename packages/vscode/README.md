@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=blockoutgames.playthrough"><img src="https://img.shields.io/visual-studio-marketplace/v/blockoutgames.playthrough?style=flat-square&label=marketplace&color=2f81f7" alt="Visual Studio Marketplace version"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=blockoutgames.playthrough"><img src="https://img.shields.io/badge/VS%20Marketplace-Playthrough-2f81f7?style=flat-square" alt="Playthrough on the Visual Studio Marketplace"></a>
   <img src="https://img.shields.io/badge/license-MIT-3fb950?style=flat-square" alt="MIT license">
   <img src="https://img.shields.io/badge/Roblox-Luau-e2231a?style=flat-square" alt="Roblox and Luau">
   <img src="https://img.shields.io/badge/VS%20Code-1.90%2B-007acc?style=flat-square" alt="VS Code 1.90 or later">
@@ -26,6 +26,8 @@ server. This extension runs them all from the Testing view.
 
 ## Features
 
+- **No terminal needed**: the extension finds the `playthrough` command, or installs its own
+  verified copy in one click. A walkthrough goes from setup to your first passing test.
 - **Every spec in the Testing view**: Unit, Integration and End-to-end, down to each test.
 - **Run from anywhere**: the tree, the ▶ in the gutter, or a command; or continuously, again on
   each save.
@@ -35,6 +37,10 @@ server. This extension runs them all from the Testing view.
 - **End-to-end specs from your game**: its real buttons, remotes and prompts completed as you
   type, from the last `playthrough survey`.
 - **Coverage in the editor**: covered and missed lines, functions and branches.
+- **Every CLI command in the Command Palette**: set up, check, survey, find untested logic
+  (mutate), inspect a module, git hooks, merged reports and the MCP server for Copilot.
+- **A status bar menu**: the CLI's version, or what is missing, and the common commands a click
+  away.
 - **One-click Studio plugin link**: start `playthrough serve` from the status bar. It listens on
   this computer only (localhost), for the Studio plugin.
 - **`playthrough.toml` checking**: completion and errors for every setting.
@@ -43,6 +49,7 @@ server. This extension runs them all from the Testing view.
 ## Table of contents
 
 - [Getting started](#getting-started)
+- [What the extension downloads](#what-the-extension-downloads)
 - [A closer look](#a-closer-look)
 - [Commands](#commands)
 - [Settings](#settings)
@@ -51,16 +58,40 @@ server. This extension runs them all from the Testing view.
 
 ## Getting started
 
-1. Install the `playthrough` command with [Rokit](https://github.com/rojo-rbx/rokit):
+1. Open your game's folder. In a Rojo project without Playthrough yet, the extension offers to
+   set it up once; say **Set up**, or run **Playthrough: Set Up Project (init)**.
+2. If the `playthrough` command is not installed, the extension asks: **Install** downloads its
+   own copy (see [What the extension downloads](#what-the-extension-downloads)); **Use Rokit**
+   shows how to pin it in the project instead:
 
    ```bash
    rokit add BlockoutGames/playthrough
    ```
 
-2. Open a folder with a `playthrough.toml`, or run **Playthrough: Set Up Project (init)** to add one.
 3. Open the **Testing** view (the flask in the Activity Bar) and press **Run Tests**.
 
+**Help: Welcome** has the **Get Started with Playthrough** walkthrough, which takes the same steps.
 Integration and end-to-end specs also need Roblox Studio, installed and signed in.
+
+## What the extension downloads
+
+Only when you choose **Install** (or run **Playthrough: Install or Update the Command-Line
+Tool**), and only when no `playthrough` is set in `playthrough.command` or found on `PATH`:
+
+- **Which file**: `playthrough-<version>-<platform>.zip`, the CLI for your system (Windows, macOS
+  or Linux, x86-64 or ARM), where `<version>` is the extension's own version.
+- **From where**: this project's GitHub release,
+  `https://github.com/BlockoutGames/playthrough/releases/download/v<version>/`.
+- **How it is checked**: its SHA-256 must equal the checksum the release workflow wrote into the
+  extension when it built it (`release/checksums.json`). A download that does not match is
+  refused and never run. A build of the extension without checksums installs nothing.
+- **Where it is kept**: in the extension's storage folder, as `cli/<version>/playthrough` (or
+  `playthrough.exe`). After unzipping, the extension runs `playthrough --version` to check it,
+  and removes older copies. When the extension updates, the next use installs the matching
+  version.
+
+The extension sends nothing anywhere: no telemetry. The only program it runs is `playthrough`
+(and, to end a stuck run on Windows, `taskkill`).
 
 ## A closer look
 
@@ -146,25 +177,45 @@ In a `.luau` file, type `spec`, `unitspec`, `test`, `describe`, `beforeEach`, `e
 
 ## Commands
 
-| Command                         | What it does                                        |
-| ------------------------------- | --------------------------------------------------- |
-| **Run Current File**            | Runs the spec file open in the editor.              |
-| **Run Test at Cursor**          | Runs the test or `describe` block above the cursor. |
-| **Rerun Failed Tests**          | Runs only the tests that failed last time.          |
-| **Go to Test or Create Test**   | Between a module and its specs.                     |
-| **Generate Tests for This Module** | Writes tests for the module's untested functions. |
-| **Show Report**                 | Opens the HTML report in your browser.              |
-| **Set Up Project (init)**       | Adds `playthrough.toml` and an example spec.        |
-| **Check Setup (doctor)**        | Checks everything a run needs.                      |
-| **Start / Stop / Toggle Serve** | Runs `playthrough serve` on localhost for the Studio plugin. |
+Every command is under **Playthrough:** in the Command Palette. The most used are also in the
+status bar's menu and the Testing view's **...** menu.
 
-Every command is under **Playthrough:** in the Command Palette.
+| Command | What it does |
+| ------- | ------------ |
+| **Run All Tests** | Runs every level, results in the Testing view. |
+| **Run Unit / Integration / End-to-End Tests** | Runs one level. |
+| **Run Tests Matching…** | Runs the tests whose name contains a text (`--grep`). |
+| **Run Changed Tests** | Runs the specs changed since the last commit, or that require a changed module (`--only-changed`). |
+| **Run Tests With Coverage** | Runs everything and shows coverage in the editor. |
+| **Run Current File** | Runs the spec file open in the editor. |
+| **Run Test at Cursor** | Runs the test or `describe` block above the cursor. |
+| **Rerun Failed Tests** | Runs only the tests that failed last time. |
+| **Go to Test or Create Test** | Between a module and its specs. |
+| **Generate Tests for This Module** | Writes tests for the module's untested functions. |
+| **Find Untested Logic in This File / Folder** | Runs `playthrough mutate`: each small bug no test catches shows in Problems, with a quick fix to generate tests. |
+| **Inspect This Module** | Its functions, their types and which are tested. |
+| **Survey the Game** / **Survey and Write Specs** | Plays the game to list what it has; the second writes specs from it. |
+| **Show Report** | Opens the HTML report in your browser. |
+| **Merge Reports…** | Joins the reports of several runs into one. |
+| **Set Up Project (init)** | Adds `playthrough.toml`, a spec per level and the runtime. |
+| **Add the Runtime Only** / **Add AI Agent Setup** | `init --runtime` / `init --agents`. |
+| **Check Setup (doctor)** | Checks everything a run needs. |
+| **Show Resolved Settings** | Every setting as the project resolves it, and where it came from. |
+| **Install Git Hooks** / **Remove Git Hooks** | Unit specs before each commit, all of them before a push. |
+| **Set Up the MCP Server for Copilot** | Adds the `playthrough` server to `.vscode/mcp.json` and `.mcp.json`, keeping every other server. |
+| **Start / Stop / Toggle Serve** | Runs `playthrough serve` on localhost for the Studio plugin. |
+| **Install or Update the Command-Line Tool** | Installs the extension's verified copy of the CLI. |
+| **Show Version** | The CLI's version and how it is run. |
+
+Runs of tests show in the Testing view. Longer commands (setup, doctor, survey, mutate, merge)
+run in a terminal you can stop; quick ones answer in a message, the **Playthrough** output or a
+read-only document.
 
 ## Settings
 
 | Setting               | Default         | Description                                                        |
 | --------------------- | --------------- | ------------------------------------------------------------------ |
-| `playthrough.command` | `"playthrough"` | The command that runs the CLI. Quote a word that contains a space. |
+| `playthrough.command` | `""`            | The command that runs the CLI. Empty: `playthrough` on `PATH`, else the extension's copy. Quote a word that contains a space. |
 | `playthrough.env`     | `{}`            | Environment variables for every run, such as `PLAYTHROUGH_STUDIO`. |
 
 ## Troubleshooting
@@ -173,7 +224,8 @@ Every command is under **Playthrough:** in the Command Palette.
 <summary><b>"Could not find playthrough"</b></summary>
 <br>
 
-The command isn't on your `PATH`. Run `rokit install` in the project, or set
+The command isn't on your `PATH` and the extension has no copy of its own. Run **Playthrough:
+Install or Update the Command-Line Tool**, run `rokit install` in the project, or set
 `playthrough.command` to the executable's full path. A bare name is looked up on `PATH` only,
 never in the project folder.
 </details>
@@ -205,8 +257,9 @@ finds.
 
 ## Requirements
 
-- The `playthrough` command, 0.1.0 or later.
-- A trusted workspace with a `playthrough.toml`, since running specs runs the project's code.
+- The `playthrough` command, 0.1.0 or later; the extension can install it.
+- A trusted workspace, since running specs runs the project's code. The extension starts in a
+  folder with `playthrough.toml` or a Rojo `*.project.json`.
 - Roblox Studio, for integration and end-to-end specs.
 
 ## Learn more

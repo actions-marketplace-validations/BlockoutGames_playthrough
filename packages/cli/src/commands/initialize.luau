@@ -203,13 +203,12 @@ return {
 		end
 
 		if fs.isFile(".gitignore") then
-			for _, entry in { "/.playthrough/" } do
-				local ignore = fs.readFile(".gitignore")
-				if not string.find(ignore, entry, 1, true) then
-					local separator = if ignore == "" or string.sub(ignore, -1) == "\n" then "" else "\n"
-					fs.writeFile(".gitignore", ignore .. separator .. entry .. "\n")
-					print(`added {entry} to .gitignore`)
-				end
+			local ignore = fs.readFile(".gitignore")
+			-- Any spelling of the rule counts: .playthrough, .playthrough/, /.playthrough or /.playthrough/.
+			if not string.find(`\n{ignore}\n`, "\n/?%.playthrough/?%s*\n") then
+				local separator = if ignore == "" or string.sub(ignore, -1) == "\n" then "" else "\n"
+				fs.writeFile(".gitignore", ignore .. separator .. "/.playthrough/\n")
+				print("added /.playthrough/ to .gitignore")
 			end
 		end
 		if not parsed.flags["no-agents"] then

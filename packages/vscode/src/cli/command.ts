@@ -38,6 +38,7 @@ export interface RunOptions {
 	test?: string;
 	grep?: string;
 	lastFailed?: boolean;
+	onlyChanged?: boolean;
 	coverage?: boolean;
 	json: string;
 }
@@ -50,6 +51,7 @@ export function runArgs(options: RunOptions): string[] {
 	if (options.test) args.push("--test", options.test);
 	if (options.grep) args.push("--grep", options.grep);
 	if (options.lastFailed) args.push("--last-failed");
+	if (options.onlyChanged) args.push("--only-changed");
 	if (options.coverage) args.push("--coverage");
 	args.push("--json", options.json);
 	return args;
@@ -59,6 +61,10 @@ export function runArgs(options: RunOptions): string[] {
 export interface Mode {
 	coverage?: boolean;
 	lastFailed?: boolean;
+	/** Only the spec files changed since HEAD. */
+	onlyChanged?: boolean;
+	/** Only the tests whose full name contains this text. */
+	grep?: string;
 }
 
 /** The arguments that run the chosen nodes of one kind. */
@@ -66,15 +72,46 @@ export function requestArgs(kind: Kind, nodes: Node[], mode: Mode, json: string)
 	const single = nodes.length === 1 ? nodes[0] : undefined;
 	// A group, or the last failed tests, runs every file of its kind.
 	const files =
-		mode.lastFailed || nodes.some((node) => node.kind === "group") ? [] : [...new Set(nodes.map((node) => node.file ?? ""))];
+		mode.lastFailed || mode.onlyChanged || nodes.some((node) => node.kind === "group") ? [] : [...new Set(nodes.map((node) => node.file ?? ""))];
 	return runArgs({
 		kind,
 		files,
 		test: single?.kind === "test" ? single.name : undefined,
 		// A block's tests are the names that start with its own.
-		grep: single?.kind === "describe" ? single.name + SEPARATOR : undefined,
+		grep: single?.kind === "describe" ? single.name + SEPARATOR : mode.grep,
 		lastFailed: mode.lastFailed,
+		onlyChanged: mode.onlyChanged,
 		coverage: mode.coverage,
 		json,
 	});
 }
+
+/**
+ * The command to run: the playthrough.command setting when set, else a playthrough on PATH (where
+ * Rokit, Aftman and Foreman put theirs, so a project's pin is honoured), else the extension's copy.
+ */
+export function chooseCommand(setting: string, onPath: boolean, managed: string | undefined): string[] | undefined {
+	if (setting.trim()) return splitCommand(setting);
+	if (onPath) return ["playthrough"];
+	return managed ? [managed] : undefined;
+}
+
+/** The arguments of each CLI command the extension runs, after the command's own words. */
+export const ARGS = {
+	init: ["init"],
+	initRuntime: ["init", "--runtime"],
+	initAgents: ["init", "--agents"],
+	doctor: ["doctor"],
+	serve: ["serve"],
+	survey: ["survey"],
+	surveyWrite: ["survey", "--write"],
+	config: ["config"],
+	version: ["--version"],
+	showReport: ["show-report"],
+	hooksInstall: ["hooks", "install"],
+	hooksUninstall: ["hooks", "uninstall"],
+	mutate: (paths: string[]) => ["mutate", ...paths],
+	inspect: (module: string) => ["inspect", module],
+	mergeReports: (folders: string[]) => ["merge-reports", ...folders],
+	mcp: ["mcp"],
+} as const;

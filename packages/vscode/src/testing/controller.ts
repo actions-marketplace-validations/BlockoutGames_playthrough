@@ -56,7 +56,7 @@ export class Tests implements vscode.Disposable {
 		if (!folder) return;
 		const cwd = folder.uri.fsPath;
 		try {
-			const { argv, env } = settings();
+			const { argv, env } = await settings();
 			const stdout = await capture(argv, "list", { cwd, env: { ...process.env, ...env } });
 			const next = new Map<string, Entry>();
 			const toItem = (node: Node, kind: Kind): vscode.TestItem => {

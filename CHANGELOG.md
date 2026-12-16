@@ -4,6 +4,26 @@ Every notable change to Playthrough. From 0.2.0 on, release-please writes each e
 commit titles (`type(scope): subject`); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0](https://github.com/BlockoutGames/playthrough/compare/v0.3.0...v0.4.0) (2026-12-16)
+
+
+### Features
+
+* **serve:** a clean terminal view of the plugin and its runs ([db27821](https://github.com/BlockoutGames/playthrough/commit/db278216a5c9528931d47fa181e9a90488c15263))
+* **vscode:** one-click cli install, setup walkthrough, every command ([#56](https://github.com/BlockoutGames/playthrough/issues/56)) ([b3b90e3](https://github.com/BlockoutGames/playthrough/commit/b3b90e3816a9527ffe53b2002cddf56fa9731085))
+
+
+### Bug Fixes
+
+* **backstage:** a project file's position moves the part's cframe ([db27821](https://github.com/BlockoutGames/playthrough/commit/db278216a5c9528931d47fa181e9a90488c15263))
+* **cli:** line up help's columns past their longest entry ([db27821](https://github.com/BlockoutGames/playthrough/commit/db278216a5c9528931d47fa181e9a90488c15263))
+* **cli:** say how to fix a missing --config file or studio path ([db27821](https://github.com/BlockoutGames/playthrough/commit/db278216a5c9528931d47fa181e9a90488c15263))
+
+
+### Performance
+
+* **backstage:** a broad phase for spatial queries, up to 5 times faster ([db27821](https://github.com/BlockoutGames/playthrough/commit/db278216a5c9528931d47fa181e9a90488c15263))
+
 ## [0.3.0](https://github.com/BlockoutGames/playthrough/compare/v0.2.1...v0.3.0) (2026-12-16)
 
 

@@ -68,4 +68,33 @@ return Playthrough.spec(function()
 		tagged.kind = "integration"
 		expect(junit.write({ tagged })).toContain('<property name="kind" value="integration"/>')
 	end)
+
+	test("serve: a header with the address and aligned settings, then a line for each change", function()
+		expect(report.serveHeader("localhost:34873", {
+			{ "specs", "tests/e2e" },
+			{ "project", "default.project.json" },
+			{ "watching", "tests/e2e, src" },
+		})).toBe(table.concat({
+			"",
+			"  Playthrough serve · localhost:34873",
+			"",
+			"  specs     tests/e2e",
+			"  project   default.project.json",
+			"  watching  tests/e2e, src",
+			"",
+			"  Ctrl+C to stop",
+		}, "\n"))
+		expect(report.serveStatus("waiting")).toBe(
+			"\n  ○ Waiting for the Studio plugin: open the Playthrough panel in Studio and press Connect"
+		)
+		expect(report.serveStatus("connected")).toBe("\n  ● Studio connected")
+		expect(report.serveStatus("watching")).toBe("\n  ● Studio is watching: a save runs the specs again")
+		expect(report.serveStatus("stopped")).toBe(
+			"\n  ○ Studio stopped watching (watch mode off, or the plugin closed)"
+		)
+		expect(report.serveChanged({ "src/Shop.luau", "tests/e2e/Shop.spec.luau" })).toBe(
+			"\n  ↻ changed src/Shop.luau, tests/e2e/Shop.spec.luau"
+		)
+		expect(report.serveRun()).toBe("\n  ▶ running in Studio")
+	end)
 end)

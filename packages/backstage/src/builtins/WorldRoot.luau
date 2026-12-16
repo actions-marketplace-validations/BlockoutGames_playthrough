@@ -23,6 +23,8 @@
 -- cast's center as it touches). Casts hit terrain's cells (Terrain.luau). Does not claim a
 -- physics simulation, Shapecast, the older FindPartOnRay family, or Roblox's length limits on a
 -- cast.
+-- A broad phase skips each part whose box (by its CFrame and Size, read at the query, so never out
+-- of step) is apart from the query's box, before the exact tests, which were nine tenths of a cast.
 
 local roblox: any = require("@lune/roblox")
 local Engine = require("../engine")
@@ -37,6 +39,10 @@ local Vector3, CFrame = roblox.Vector3, roblox.CFrame
 
 -- A cylinder against a box or a wedge is the prism of this many sides inside it.
 local SIDES = 32
+
+-- How far apart two boxes may be and still go to the exact tests: more than any of their
+-- tolerances (a ball's cast touches within 1e-4).
+local PAD = 1e-3
 
 -- A shape in the world: a convex solid ("poly": a box, a wedge, a corner wedge, a cylinder's
 -- prism, or a ray's one point), a "ball", or a "cylinder" (along its CFrame's X axis). `half` is
@@ -425,6 +431,18 @@ local function kindOf(part: any): string
 	return if part:IsA("WedgePart") then "Wedge" elseif part:IsA("CornerWedgePart") then "CornerWedge" else "Block"
 end
 
+-- The world box holding `shapes`: its low and high corners.
+local function boxOf(shapes: { Shape }): (any, any)
+	local low, high = Vector3.one * math.huge, -Vector3.one * math.huge
+	for _, shape in shapes do
+		local cf, half = shape.cf, shape.half
+		local extent =
+			Vector3.new(reach(cf, half, Vector3.xAxis), reach(cf, half, Vector3.yAxis), reach(cf, half, Vector3.zAxis))
+		low, high = low:Min(cf.Position - extent), high:Max(cf.Position + extent)
+	end
+	return low, high
+end
+
 -- A part's world bounding box, by its Size (a ball's, by its sphere).
 local function boundsOf(part: any): Shape
 	local cf, size = part.CFrame, part.Size
@@ -434,7 +452,12 @@ local function boundsOf(part: any): Shape
 	return solid("Block", CFrame.new(cf.Position), reaches * 2)
 end
 
-return function(engine: Engine.Engine)
+local WorldRoot = {}
+
+-- false sends every part to the exact tests, for a spec to compare the broad phase with.
+WorldRoot.broadPhase = true
+
+function WorldRoot.install(engine: Engine.Engine)
 	local membrane = engine.membrane
 	local Include = roblox.Enum.RaycastFilterType.Include
 	local RAY, OVERLAP = datatypes.globals.RaycastParams.new(), datatypes.globals.OverlapParams.new()
@@ -470,6 +493,22 @@ return function(engine: Engine.Engine)
 			return out
 		end
 		return { solid(kindOf(part), part.CFrame, part.Size) }
+	end
+
+	-- Whether `part` can meet the box from `low` to `high`: its own box (holding any of its shapes)
+	-- is not apart from it. A part with pieces (stage:collision) always can.
+	local function near(part: any, low: any, high: any): boolean
+		if geometry[part] or not WorldRoot.broadPhase then
+			return true
+		end
+		local cf = part.CFrame
+		local partLow, partHigh = boxOf({ { kind = "poly", cf = cf, half = part.Size / 2 } })
+		return partLow.X <= high.X + PAD
+			and partHigh.X >= low.X - PAD
+			and partLow.Y <= high.Y + PAD
+			and partHigh.Y >= low.Y - PAD
+			and partLow.Z <= high.Z + PAD
+			and partHigh.Z >= low.Z - PAD
 	end
 
 	-- The parts under `root` that the params let a query see, and whether they let it see the
@@ -508,7 +547,12 @@ return function(engine: Engine.Engine)
 		params = params or RAY
 		local best, hit, normal, position, material = math.huge, nil, nil, nil, nil
 		local parts, terrain = candidates(membrane.real(root), params)
+		local low, high = boxOf({ shape })
+		low, high = low:Min(low + v), high:Max(high + v)
 		for _, part in parts do
+			if not near(part, low, high) then
+				continue
+			end
 			local pieces = shapesOf(part)
 			-- A shape cast starting inside one piece starts inside the part.
 			if shape.radius ~= 0 and #pieces > 1 and overlapsAny({ shape }, pieces) then
@@ -557,8 +601,13 @@ return function(engine: Engine.Engine)
 	local function overlap(root: any, shapes: { Shape }, params: any?, bounds: boolean, except: any?): { any }
 		params = params or OVERLAP
 		local found = {}
+		local low, high = boxOf(shapes)
 		for _, part in (candidates(membrane.real(root), params)) do
-			if part ~= except and overlapsAny(shapes, if bounds then { boundsOf(part) } else shapesOf(part)) then
+			if
+				part ~= except
+				and near(part, low, high)
+				and overlapsAny(shapes, if bounds then { boundsOf(part) } else shapesOf(part))
+			then
 				table.insert(found, part)
 				if #found == params.MaxParts then
 					break
@@ -663,6 +712,7 @@ return function(engine: Engine.Engine)
 			return found
 		end
 		local shapes = shapesOf(part)
+		local low, high = boxOf(shapes)
 		for _, other in workspace:GetDescendants() do
 			if
 				other ~= part
@@ -670,6 +720,7 @@ return function(engine: Engine.Engine)
 				and not other:IsA("Terrain")
 				and other.CanTouch
 				and not (part.Anchored and other.Anchored)
+				and near(other, low, high)
 				and overlapsAny(shapes, shapesOf(other))
 			then
 				table.insert(found, other)
@@ -720,3 +771,5 @@ return function(engine: Engine.Engine)
 		end,
 	}
 end
+
+return WorldRoot

@@ -66,14 +66,18 @@ changes aside while its hooks run.
 
 With [pre-commit](https://pre-commit.com) (3.2 or newer), add to `.pre-commit-config.yaml`:
 
+<!-- x-release-please-start-version -->
+
 ```yaml
 repos:
   - repo: https://github.com/BlockoutGames/playthrough
-    rev: v0.1.0
+    rev: v0.4.0
     hooks:
       - id: playthrough-test-changed # before each commit, when a .lua or .luau file is staged
       - id: playthrough-test # before each push
 ```
+
+<!-- x-release-please-end -->
 
 Then `pre-commit install --hook-type pre-commit --hook-type pre-push`. Both hooks run the
 `playthrough` on `PATH` (`language: system`), and fail if it is missing. `SKIP=playthrough-test

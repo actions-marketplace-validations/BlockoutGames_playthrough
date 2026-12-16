@@ -4,6 +4,7 @@
 local Mock = require("../../packages/runtime/src/Shared/Doubles/Mock")
 local Playthrough = require("../../packages/runtime/src")
 local Stage = require("../../packages/cli/src/unit/stage")
+local WorldRoot = require("../../packages/backstage/src/builtins/WorldRoot")
 local test, expect, describe = Playthrough.test, Playthrough.expect, Playthrough.describe
 
 return Playthrough.spec(function()
@@ -193,6 +194,11 @@ return Playthrough.spec(function()
 			expect(workspace:Raycast(Vector3.new(3, 10, 0), Vector3.new(0.5, -20, 0))).toBeNil()
 			expect(workspace:Raycast(Vector3.new(0, 10, 3), Vector3.new(0, 0, -1))).toBeNil()
 			expect(workspace:Raycast(Vector3.zero, Vector3.new(0, 0, 10))).toBeNil()
+			-- Inside its box (by its Size) but outside it: beside it along its axis, and past its end.
+			expect(workspace:Raycast(Vector3.new(-10, 0, 1.2), Vector3.new(20, 0, 0))).toBeNil()
+			cylinder.CFrame = CFrame.Angles(0, math.rad(45), 0)
+			expect(workspace:Raycast(Vector3.new(1.9, 10, -1.9), down)).toBeNil()
+			cylinder.CFrame = CFrame.identity
 			expect(workspace:Spherecast(Vector3.new(0, 10, 0), 0.5, down).Distance).toBeCloseTo(8.5, 3)
 			expect(workspace:Blockcast(CFrame.new(0, 10, 0), Vector3.new(1, 1, 1), down).Distance).toBeCloseTo(8.5, 3)
 			local probe = stage.Instance.new("Part")
@@ -501,6 +507,90 @@ return Playthrough.spec(function()
 			expect(function()
 				workspace:RegisterCollisionGroup("OneTooMany")
 			end).toThrow("32 groups are registered")
+		end)
+	end)
+
+	describe("broad phase", function()
+		test("finds what testing every part finds, in random scenes of every shape", function()
+			-- A fixed sequence (a linear congruential one), so a failure repeats.
+			local seed = 7
+			local function random(low: number, high: number): number
+				seed = (seed * 1103515245 + 12345) % 2147483648
+				return low + seed / 2147483648 * (high - low)
+			end
+			local function vector(size: number): Vector3
+				return Vector3.new(random(-size, size), random(-size, size), random(-size, size))
+			end
+			local function turn(): CFrame
+				return CFrame.Angles(random(-3, 3), random(-3, 3), random(-3, 3))
+			end
+			local shapes = {
+				Enum.PartType.Block,
+				Enum.PartType.Ball,
+				Enum.PartType.Cylinder,
+				Enum.PartType.Wedge,
+				Enum.PartType.CornerWedge,
+			}
+			-- Each query's answer, flattened: a cast's instance and numbers, or a list's names.
+			local function answer(result: any): { any }
+				if result == nil then
+					return { "none" }
+				elseif typeof(result) == "RaycastResult" then
+					return { result.Instance.Name, result.Position, result.Normal, result.Distance }
+				end
+				local names = {}
+				for _, found in result do
+					table.insert(names, found.Name)
+				end
+				return names
+			end
+			for _ = 1, 2 do
+				local stage, workspace = world()
+				local parts = {}
+				for index = 1, 30 do
+					local at = vector(15)
+					local made = part(stage, at, Vector3.new(random(1, 8), random(1, 8), random(1, 8)), {
+						Name = `Part{index}`,
+						Shape = shapes[index % #shapes + 1],
+					})
+					made.CFrame = CFrame.new(at) * turn()
+					table.insert(parts, made)
+				end
+				local queries = {}
+				for _ = 1, 20 do
+					local from, direction = vector(20), vector(40)
+					local box = CFrame.new(vector(15)) * turn()
+					local size, radius = Vector3.new(random(1, 6), random(1, 6), random(1, 6)), random(1, 10)
+					local probe = parts[math.floor(random(1, #parts + 1))]
+					table.insert(queries, function(): any
+						return workspace:Raycast(from, direction)
+					end)
+					table.insert(queries, function(): any
+						return workspace:Blockcast(box, size, direction)
+					end)
+					table.insert(queries, function(): any
+						return workspace:Spherecast(from, radius / 3, direction)
+					end)
+					table.insert(queries, function(): any
+						return workspace:GetPartBoundsInBox(box, size * 2)
+					end)
+					table.insert(queries, function(): any
+						return workspace:GetPartBoundsInRadius(from, radius)
+					end)
+					table.insert(queries, function(): any
+						return workspace:GetPartsInPart(probe)
+					end)
+				end
+				local hits = 0
+				for _, query in queries do
+					WorldRoot.broadPhase = false
+					local every = answer(query())
+					WorldRoot.broadPhase = true
+					expect(answer(query())).toEqual(every)
+					hits += if every[1] == "none" or #every == 0 then 0 else 1
+				end
+				expect(hits).toBeGreaterThan(#queries / 4) -- the scenes are full enough to test it
+			end
 		end)
 	end)
 end)

@@ -27,7 +27,6 @@ export type Kind = "e2e" | "unit" | "integration"
 export type Roots = { unit: string, integration: string, e2e: string }
 
 local KINDS: { Kind } = { "unit", "integration", "e2e" }
-discover.KINDS = KINDS
 
 local GENERIC = { "%.spec%.luau?$", "%.test%.luau?$" }
 local SUFFIX: { [Kind]: string } =

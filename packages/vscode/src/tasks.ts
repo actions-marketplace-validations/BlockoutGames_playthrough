@@ -1,23 +1,27 @@
-// Runs init, doctor and serve as VS Code tasks, each in its own terminal, and shows serve in the status bar.
+// Runs the longer CLI commands (init, doctor, serve, survey, mutate, ...) as VS Code tasks, each in
+// its own terminal where it can be stopped, and shows serve in the status bar.
 
 import * as vscode from "vscode";
+import { ARGS } from "./cli/command";
 import { resolveCommand, notFound } from "./cli/process";
 import { project, settings, messageOf } from "./config/settings";
 
-export async function runTask(subcommand: string): Promise<vscode.TaskExecution | undefined> {
+/** Runs `playthrough <args>` as a task; problem matchers turn its output into Problems. */
+export async function runTask(args: readonly string[], problemMatchers: string[] = []): Promise<vscode.TaskExecution | undefined> {
 	const folder = project();
 	if (!folder) {
 		vscode.window.showErrorMessage("Open a trusted folder to use Playthrough.");
 		return undefined;
 	}
 	try {
-		const { argv, env } = settings();
+		const { argv, env } = await settings();
 		const cwd = folder.uri.fsPath;
 		// Resolved here, as start() does, so a task never runs a playthrough found in the project folder.
 		const file = resolveCommand(argv[0], { cwd, env: { ...process.env, ...env } });
 		if (!file) throw notFound(argv[0]);
-		const execution = new vscode.ProcessExecution(file, [...argv.slice(1), subcommand], { cwd, env });
-		const task = new vscode.Task({ type: "playthrough", command: subcommand }, folder, subcommand, "playthrough", execution);
+		const execution = new vscode.ProcessExecution(file, [...argv.slice(1), ...args], { cwd, env });
+		const definition = { type: "playthrough", command: args[0], args: args.slice(1) };
+		const task = new vscode.Task(definition, folder, args.join(" "), "playthrough", execution, problemMatchers);
 		return await vscode.tasks.executeTask(task);
 	} catch (error) {
 		vscode.window.showErrorMessage(messageOf(error));
@@ -45,7 +49,7 @@ export class Serve implements vscode.Disposable {
 	}
 
 	async start() {
-		if (!this.execution) this.execution = await runTask("serve");
+		if (!this.execution) this.execution = await runTask(ARGS.serve);
 		this.show();
 	}
 

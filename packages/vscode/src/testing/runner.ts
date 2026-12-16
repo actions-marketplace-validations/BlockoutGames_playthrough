@@ -17,6 +17,7 @@ import { mapResults, missingResults, type Results } from "./results";
 
 export class Runner {
 	private readonly runProfile: vscode.TestRunProfile;
+	private readonly coverageProfile: vscode.TestRunProfile;
 
 	constructor(private readonly tests: Tests) {
 		const { controller } = tests;
@@ -28,19 +29,20 @@ export class Runner {
 			undefined,
 			true,
 		);
-		const coverageProfile = controller.createRunProfile(
+		const coverageProfile = (this.coverageProfile = controller.createRunProfile(
 			"Run with coverage",
 			vscode.TestRunProfileKind.Coverage,
 			(request, token) => this.run(request, token, { coverage: true }),
 			true,
-		);
+		));
 		coverageProfile.loadDetailedCoverage = loadDetailedCoverage;
 	}
 
-	/** Runs tests with the Run profile, for a command; all of them when `include` is undefined. */
+	/** Runs tests for a command, with coverage or not; all of them when `include` is undefined. */
 	runNow(include: vscode.TestItem[] | undefined, mode: Mode = {}) {
 		const source = new vscode.CancellationTokenSource();
-		this.run(new vscode.TestRunRequest(include, undefined, this.runProfile), source.token, mode).finally(() => source.dispose());
+		const profile = mode.coverage ? this.coverageProfile : this.runProfile;
+		this.run(new vscode.TestRunRequest(include, undefined, profile), source.token, mode).finally(() => source.dispose());
 	}
 
 	private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken, mode: Mode) {
@@ -98,7 +100,7 @@ export class Runner {
 		// A settings error fails each kind's tests instead of the whole run.
 		let config: Settings | string;
 		try {
-			config = settings();
+			config = await settings();
 		} catch (error) {
 			config = messageOf(error);
 		}
@@ -153,6 +155,8 @@ export class Runner {
 			run.addCoverage(fileCoverage(vscode.Uri.file(path.isAbsolute(file) ? file : path.join(cwd, file)), data));
 		}
 		run.end();
+		// The walkthrough's "Run your first test" step.
+		void vscode.commands.executeCommand("setContext", "playthrough.ranTests", true);
 	}
 
 	private report(run: vscode.TestRun, results: Results, leaves: Map<string, vscode.TestItem>, cwd: string) {

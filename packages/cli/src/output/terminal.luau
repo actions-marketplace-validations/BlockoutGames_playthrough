@@ -160,6 +160,45 @@ local function errorsDuring(logs: { LogEntry }?): string?
 	return table.concat(lines, "\n")
 end
 
+-- playthrough serve's header: its name and address, then each { label, value } aligned, then how
+-- to stop it.
+function report.serveHeader(address: string, rows: { { string } }): string
+	local width = 0
+	for _, row in rows do
+		width = math.max(width, #row[1])
+	end
+	local out = { "", `  {paint("cyan", "Playthrough serve")} {dim("·")} {address}`, "" }
+	for _, row in rows do
+		table.insert(out, `  {dim(row[1] .. string.rep(" ", width - #row[1]))}  {row[2]}`)
+	end
+	table.insert(out, "")
+	table.insert(out, dim("  Ctrl+C to stop"))
+	return table.concat(out, "\n")
+end
+
+-- What serve sees of the Studio plugin, a line for each change.
+local SERVE_STATUS = {
+	waiting = { "○", "dim", "Waiting for the Studio plugin: open the Playthrough panel in Studio and press Connect" },
+	connected = { "●", "green", "Studio connected" },
+	watching = { "●", "cyan", "Studio is watching: a save runs the specs again" },
+	stopped = { "○", "yellow", "Studio stopped watching (watch mode off, or the plugin closed)" },
+}
+function report.serveStatus(state: string): string
+	local status = SERVE_STATUS[state]
+	local mark = if status[2] == "dim" then dim(status[1]) else paint(status[2], status[1])
+	return `\n  {mark} {status[3]}`
+end
+
+-- The files a save changed, before the plugin's watch mode runs the specs again.
+function report.serveChanged(files: { string }): string
+	return `\n  {paint("cyan", "↻")} {dim("changed")} {table.concat(files, ", ")}`
+end
+
+-- A run the plugin started, before its spec files' lines.
+function report.serveRun(): string
+	return `\n  {paint("cyan", "▶")} {dim("running in Studio")}`
+end
+
 -- The failures in full, numbered, then the totals.
 function report.summary(results: { FileResult }, elapsed: number): string
 	local out = {}

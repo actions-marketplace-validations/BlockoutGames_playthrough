@@ -6,7 +6,8 @@ own `game` built from your Rojo sourcemap (with the `$properties` your project f
 instances, as Rojo reads them: an Enum by name, numbers, strings, booleans, `Vector3`, `Vector2`
 or `Color3` as arrays, a `CFrame` as 12 numbers, a `Font` by its fields, and the explicit forms
 such as `{ "CFrame": { "position": [...], "orientation": [...] } }`, `{ "UDim2": [[0.5, 10], [1,
-0]] }`, `{ "Enum": 288 }` or `{ "Color3uint8": [255, 0, 0] }`), its own module cache, its own
+0]] }`, `{ "Enum": 288 }` or `{ "Color3uint8": [255, 0, 0] }`; a part's `Position` moves its
+`CFrame`, as on Roblox), its own module cache, its own
 clock. Unit specs only:
 at the integration and end-to-end levels the engine is real, and `backstage()` errors there.
 
@@ -143,7 +144,9 @@ expect(player:GetAttribute("Coins")).toBe(90)
   fidelities the stage cannot read the mesh, so give the pieces Roblox would with
   `stage:collision(meshPart, { { CFrame = CFrame.new(0, -4.5, 0), Size = Vector3.new(10, 1, 10) },
   { CFrame = ..., Size = ..., Shape = Enum.PartType.Wedge } })` (each piece in the part's space). There is
-  no simulation: parts are where the code, `stage:set` or `stage:physics` puts them.
+  no simulation: parts are where the code, `stage:set` or `stage:physics` puts them. A query
+  tests exactly only the parts whose box is near its own, so a big map stays fast (100 raycasts
+  among 45 parts take about 0.08 s).
 - **Terrain's voxels.** `workspace.Terrain` keeps Roblox's 4-stud cells, each a material and an
   occupancy: `FillBlock`, `FillBall`, `FillRegion`, `ReadVoxels` and `WriteVoxels` (regions on the
   grid, resolution 4; `ReadVoxels`' arrays are `[x][y][z]` with a `Size`). Casts hit terrain
@@ -349,6 +352,19 @@ local Effects = stage:require("src/client/Controllers/EffectsController.luau")
 local layer = stage.Instance.new("Frame")
 stage:set(layer, "AbsoluteSize", Vector2.new(800, 600))
 layer.Parent = stage.player.PlayerGui
+```
+
+`stage:stub` and `stage:spy` take engine methods and files. A datatype's constructor
+(`RaycastParams.new`, `OverlapParams.new`, `TweenInfo.new`) is a global, so stub it with
+`Playthrough.stubGlobal` before the stage requires the module; a mock that calls the real
+constructor counts the calls and keeps the queries working:
+
+```luau
+local made = Playthrough.jest.fn(RaycastParams.new)
+Playthrough.stubGlobal("RaycastParams", { new = made })
+local Aim = Playthrough.backstage():require("src/shared/Aim.luau")
+Aim.down(Vector3.new(0, 10, 0))
+expect(made).toHaveBeenCalledTimes(1)
 ```
 
 ## Held to the real engine

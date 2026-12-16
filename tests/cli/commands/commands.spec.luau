@@ -540,7 +540,11 @@ return Playthrough.spec(function()
 				})
 				return response.status, serde.decode("json", response.body)
 			end
-			expect(machine.output()).toContain("playthrough serve: listening on localhost:34990")
+			local started = machine.output()
+			expect(started).toContain("Playthrough serve · localhost:34990")
+			expect(started).toContain("Waiting for the Studio plugin")
+			server.handleRequest({ method = "GET", path = "/api/info", query = {}, headers = {} })
+			expect(machine.output()).toContain("● Studio connected")
 			local function coverage(): any
 				local response =
 					server.handleRequest({ method = "GET", path = "/api/coverage", query = {}, headers = {} })
@@ -560,6 +564,11 @@ return Playthrough.spec(function()
 			expect(post("/api/results", result)).toBe(200)
 			local _, finished = post("/api/finish", { seconds = 1 })
 			expect(finished.report).toBe(`{machine.root}/report/index.html`)
+			-- One run: its header, the file's line once (sent twice, the second replaces it), then the totals.
+			local run = machine.output()
+			expect(run).toContain("▶ running in Studio")
+			expect(run).toContain("1 passed")
+			expect(run).toContain("Report: ")
 			local _, again = post("/api/finish", { seconds = 1 })
 			expect(again.report).toBeNil()
 			expect(post("/api/open", { file = "src/Shop.luau", line = 2 })).toBe(200)
@@ -571,6 +580,26 @@ return Playthrough.spec(function()
 				server.handleRequest({ method = "GET", path = "/api/changes", query = { since = "0" }, headers = {} })
 			expect(changes.status).toBe(200)
 			expect(serde.decode("json", changes.body).files[1]).toMatch("src/Saved%.luau$")
+			local watched = machine.output()
+			expect(watched).toContain("● Studio is watching")
+			expect(watched).toMatch("↻ changed [^\n]*src/Saved%.luau")
+			-- Nothing asked for two minutes: the plugin stopped watching.
+			local wait = Playthrough.mocked(machine.task.wait)
+			local waits = wait.getMockImplementation()
+			wait.mockImplementation(function(): number
+				task.wait()
+				return 1
+			end)
+			local said = ""
+			for _ = 1, 5000 do
+				said ..= machine.output()
+				if string.find(said, "stopped watching") then
+					break
+				end
+				task.wait()
+			end
+			wait.mockImplementation(waits)
+			expect(said).toContain("Studio stopped watching")
 			-- Stopped, serve leaves nothing running: no watcher still scanning (and holding on to
 			-- everything the run loaded).
 			task.cancel(thread)
@@ -669,6 +698,10 @@ return Playthrough.spec(function()
 			)
 			expect(out).toContain("tests/unit/Example.spec.luau already exists; left as it is")
 			expect(fs.readFile(".gitignore")).toBe("node_modules\n/.playthrough/\n")
+			-- The rule written another way is not added twice.
+			fs.writeFile(".gitignore", "node_modules\r\n.playthrough/\r\n")
+			playthrough("initialize")
+			expect(fs.readFile(".gitignore")).toBe("node_modules\r\n.playthrough/\r\n")
 			-- A runtime the project installed itself is its own; specs found by a glob get the
 			-- example in the level's default folder.
 			fs.writeFile("playthrough.toml", 'runtime = "Packages/Playthrough"\n[unit]\nspecs = "**/*.unit.luau"\n')

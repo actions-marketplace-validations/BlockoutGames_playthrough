@@ -51,7 +51,7 @@ jobs:
           name: coverage
           path: .playthrough/coverage/
       - name: The HTML report, for the live page
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: report
@@ -63,7 +63,7 @@ jobs:
 
   # The documentation site, with main's latest unit report at /report/: the "github-pages" deployment.
   pages:
-    if: ${{ !cancelled() && github.event_name == 'push' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -150,6 +150,9 @@ jobs:
       - run: npm ci
       - name: Types and tests
         run: npm test
+      - name: Packages without the release checksums
+        # release.yml writes release/checksums.json; a build without it packages, and refuses to install the CLI.
+        run: npm run package -- -o "$RUNNER_TEMP/playthrough.vsix"
 
   report-app:
     # The HTML report's app is committed built, as packages/cli/src/report/bundle.luau: rebuild it

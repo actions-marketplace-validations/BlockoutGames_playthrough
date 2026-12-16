@@ -59,8 +59,7 @@ export function registerGenerate(): vscode.Disposable[] {
 	const run = <T>(args: string[]) => {
 		const folder = project();
 		if (!folder) return Promise.reject(new Error("Open a trusted folder with playthrough.toml first."));
-		const { argv, env } = settings();
-		return runJson<T>(argv, args, { cwd: folder.uri.fsPath, env: { ...process.env, ...env } });
+		return settings().then(({ argv, env }) => runJson<T>(argv, args, { cwd: folder.uri.fsPath, env: { ...process.env, ...env } }));
 	};
 	const root = () => project()?.uri.fsPath ?? "";
 	const inspect = (document: vscode.TextDocument) =>

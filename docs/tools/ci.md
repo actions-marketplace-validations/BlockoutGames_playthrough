@@ -257,13 +257,17 @@ the pull request.
 [`packages/git/runner/gitlab/playthrough.gitlab-ci.yml`](../../packages/git/runner/gitlab/playthrough.gitlab-ci.yml)
 has two jobs to include in your `.gitlab-ci.yml`. Pin a release tag in the URL:
 
+<!-- x-release-please-start-version -->
+
 ```yaml
 # .gitlab-ci.yml
 include:
-  - remote: https://raw.githubusercontent.com/BlockoutGames/playthrough/v0.1.0/packages/git/runner/gitlab/playthrough.gitlab-ci.yml
+  - remote: https://raw.githubusercontent.com/BlockoutGames/playthrough/v0.4.0/packages/git/runner/gitlab/playthrough.gitlab-ci.yml
     inputs:
       e2e-args: --retries 1 # optional
 ```
+
+<!-- x-release-please-end -->
 
 Or copy the file into your project and include it with `local:` in place of `remote:`.
 
@@ -273,11 +277,15 @@ Or copy the file into your project and include it with `local:` in place of `rem
   the runner tagged `studio` (the runner kit with `-Provider gitlab`). Like the workflow above, it
   runs only on pushes to the default branch and on pipelines started by hand.
 
-Both run the `playthrough` your `rokit.toml` pins (`rokit add BlockoutGames/playthrough@0.1.0`),
+<!-- x-release-please-start-version -->
+
+Both run the `playthrough` your `rokit.toml` pins (`rokit add BlockoutGames/playthrough@0.4.0`),
 so they run the same version. The inputs `unit-args` and `e2e-args` add options to each command,
 `e2e-tag` changes the runner's tag, and `stage` and `image` the job's stage and the unit job's
 image. To change anything else, define the job again under the same name: GitLab merges your
 keys over the template's.
+
+<!-- x-release-please-end -->
 
 What GitLab shows:
 

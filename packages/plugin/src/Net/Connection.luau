@@ -10,7 +10,6 @@ local Types = require("../Model/Types")
 local Connection = {}
 
 Connection.DEFAULT_ADDRESS = "localhost:34873"
-Connection.WATCH_WAIT = 15 -- seconds serve holds a request for changes before answering "none"
 
 export type Node = { className: string, name: string, source: string?, children: { Node } }
 export type Harness = { folder: Node, server: Node, client: Node }

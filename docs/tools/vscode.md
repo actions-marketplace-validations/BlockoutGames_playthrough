@@ -14,12 +14,56 @@ repository:
 cd packages/vscode
 npm install
 npx @vscode/vsce package
-code --install-extension playthrough-0.1.0.vsix
+code --install-extension playthrough-*.vsix
 ```
 
-The extension needs the `playthrough` command (`rokit add BlockoutGames/playthrough`). It starts
-when the workspace has a `playthrough.toml`, and only in a trusted workspace, because running
-specs runs the project's code. It needs the files on disk, so it does not run in a virtual
+It starts when the workspace has a `playthrough.toml` or a Rojo `*.project.json`, and only in a
+trusted workspace, because running specs runs the project's code. In a Rojo project without
+`playthrough.toml` it offers once to set Playthrough up (**Set up**, **Not now**, **Never for this
+workspace**), and never asks again in that workspace. The **Get Started with Playthrough**
+walkthrough (**Help: Welcome**) goes from installing the CLI to the first report.
+
+## The command-line tool
+
+The extension runs the `playthrough` command it finds first:
+
+1. the `playthrough.command` setting, when set;
+2. `playthrough` on `PATH`, where Rokit, Aftman and Foreman put it, so a project's `rokit.toml`
+   pin is used and the editor runs the version CI runs;
+3. its own copy.
+
+With none of them, it asks: **Install** downloads its own copy, **Use Rokit** opens
+[Install Playthrough](../guide/installation.md), **Settings** opens `playthrough.command`.
+**Playthrough: Install or Update the Command-Line Tool** does the same at any time.
+
+The copy is `playthrough-<version>-<platform>.zip` from the GitHub release whose version is the
+extension's own. Its SHA-256 must equal the checksum the release workflow wrote into the
+extension (`release/checksums.json`); one that differs is refused and never run, and a build of
+the extension without checksums installs nothing. The program is unzipped into the extension's
+storage as `cli/<version>/playthrough` (`playthrough.exe` on Windows), checked with
+`playthrough --version`, and older copies are removed. After the extension updates, the next
+command installs the matching version, with a progress notification.
+
+The status bar's **Playthrough** item shows the CLI's version, **Install Playthrough** when there
+is none, or a warning after **Check Setup** failed. Click it for a menu of the common commands.
+
+## Commands for the CLI
+
+Every CLI command has a command under **Playthrough:** in the Command Palette, so nothing needs a
+terminal. Test runs show in the Testing view (**Run All Tests**, one per level, **Run Tests
+Matching…** with `--grep`, **Run Changed Tests** with `--only-changed`, **Run Tests With
+Coverage**). Longer commands run as tasks in a terminal you can stop: **Set Up Project (init)**,
+**Add the Runtime Only**, **Add AI Agent Setup**, **Check Setup (doctor)**, **Survey the Game**,
+**Survey and Write Specs**, **Find Untested Logic in This File** and **…in This Folder**
+(`playthrough mutate`, also in the Explorer's folder menu) and **Merge Reports…**. Each mutant no
+test catches shows in **Problems** at its line, with the quick fix **Generate tests for this
+module**. Quick commands answer at once: **Inspect This Module** and **Show Resolved Settings**
+open a read-only document, **Install Git Hooks** and **Remove Git Hooks** write to the
+**Playthrough** output, **Show Version** shows a message.
+
+**Set Up the MCP Server for Copilot** adds a `playthrough` server (`playthrough mcp`, over stdio)
+to `.vscode/mcp.json` (under `servers`) and `.mcp.json` (under `mcpServers`), with the command the
+extension runs. Other servers are kept; a file with comments is left as it is, for you to edit. It needs the files on disk, so it does not run in a virtual
 workspace (a GitHub repository opened in the browser).
 
 ## The test explorer
@@ -134,7 +178,7 @@ In a `.luau` file, type a prefix and press Tab:
 
 | Setting               | Default         | Meaning                                                              |
 | --------------------- | --------------- | -------------------------------------------------------------------- |
-| `playthrough.command` | `"playthrough"` | The command that runs the CLI. To run it from source: `lune run packages/cli/src/main.luau --`. |
+| `playthrough.command` | `""`            | The command that runs the CLI. Empty: `playthrough` on `PATH`, else the extension's copy. To run it from source: `lune run packages/cli/src/main.luau --`. |
 | `playthrough.env`     | `{}`            | Environment variables for every command, such as `PLAYTHROUGH_STUDIO`. |
 
 Whether Studio's windows show during runs is the project's choice: `[studio] headed` in

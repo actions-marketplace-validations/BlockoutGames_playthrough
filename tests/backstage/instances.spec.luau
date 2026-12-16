@@ -64,6 +64,9 @@ return Playthrough.spec(function()
 		expect(part:HasTag("Lit")).toBe(true)
 		expect(built("Part", { CFrame = { 1, 2, 3, 0, 0, 1, 0, 1, 0, -1, 0, 0 } }).CFrame).toBe(turned)
 		expect(built("Part", { BrickColor = { BrickColor = 194 } }).BrickColor).toBe(BrickColor.new(194))
+		-- Position is the CFrame's on Roblox: it moves the part and keeps no copy of its own
+		expect(built("Part", { Position = { 0, 7, -24 } }).CFrame).toBe(CFrame.new(0, 7, -24))
+		expect(built("Part", { Position = { Vector3 = { 0, 7, -24 } } }).CFrame).toBe(CFrame.new(0, 7, -24))
 
 		local frame = built(
 			"Frame",

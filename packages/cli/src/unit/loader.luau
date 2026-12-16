@@ -43,7 +43,7 @@ export type Options = {
 	-- Globals stubbed on another loader (the run's, for a stage's): every module gets them too.
 	stubs: (() -> { [string]: any })?,
 	-- Read the tree's files and .luaurc files up front, so a require never waits on the disk: a
-	-- disk read yields, and a stage thread that yields there is never resumed (a stage's loader).
+	-- disk read yields, and a stage thread that waits on Lune fails its stage call (a stage's loader).
 	preread: boolean?,
 }
 

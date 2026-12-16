@@ -6,7 +6,8 @@
 -- into them. `require` of a module instance loads the file it was built from.
 --
 -- Lune's instances hold properties, not the engine behind them: no signals (Changed, ChildAdded,
--- GetPropertyChangedSignal), no physics, and a part's Position and CFrame are not linked.
+-- GetPropertyChangedSignal) and no physics. A part's Position is its CFrame's: the project
+-- file's Position moves the CFrame, as on Roblox (a stage's proxies keep the two in step).
 
 local roblox = require("@lune/roblox")
 local reflection = require("./reflection")
@@ -207,6 +208,9 @@ function instances.new(root: Node, lenient: boolean?, signalBehavior: string?): 
 					for key, attribute in value do
 						instance:SetAttribute(key, attribute)
 					end
+				elseif name == "Position" and instance:IsA("BasePart") then
+					-- Lune keeps Position apart from CFrame; Roblox's is the CFrame's, rotation kept.
+					instance.CFrame = R.CFrame.new(projectValue(instance, name, value)) * instance.CFrame.Rotation
 				else
 					instance[name] = projectValue(instance, name, value)
 				end
