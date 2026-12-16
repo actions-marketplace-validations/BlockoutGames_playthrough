@@ -157,7 +157,7 @@ return Playthrough.spec(function()
 
 	test("quote makes a Luau string literal of any text", function()
 		local luau = require("@lune/luau")
-		for _, text in { 'say "hi"', "back\\slash", "two\nlines\ttab", "bell" .. string.char(7) } do
+		for _, text in { 'say "hi"', "back\\slash", "two\nlines\ttab", "carriage\rreturn", "bell" .. string.char(7) } do
 			local literal = Picker.quote(text)
 			expect(luau.load(`return {literal}`)()).toBe(text)
 		end

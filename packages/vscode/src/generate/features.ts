@@ -1,6 +1,6 @@
-// Test generation in the editor, as IntelliJ has it for JUnit: Go to Test / Create Test
-// (Ctrl+Shift+T), a CodeLens over each exported function, and completion of whole tests in spec
-// files. Every answer comes from `playthrough inspect --json` and `playthrough generate --json`.
+// Test generation in the editor, as IntelliJ has it for JUnit: Go to Test / Create Test, a CodeLens over each exported function, and completion of whole tests in spec
+// files. What generation leaves (a branch no test takes, a change no test catches) shows on its line, with a quick fix that adds a test for it to the spec. Every
+// answer comes from `playthrough inspect --json` and `playthrough generate --json`.
 
 import * as vscode from "vscode";
 import * as fs from "fs";
@@ -8,15 +8,20 @@ import * as path from "path";
 import { project, settings, messageOf } from "../config/settings";
 import {
 	VersionCache,
+	insertLine,
 	isSpec,
+	leftMessage,
 	renameAlias,
 	requiredModules,
 	resolveRequire,
 	runJson,
+	stub,
 	testsLabel,
 	toProjectPath,
 	type Generated,
+	type Left,
 	type Report,
+	type Survivor,
 } from "./engine";
 
 const LUAU: vscode.DocumentSelector = [
@@ -30,6 +35,26 @@ export function registerGenerate(): vscode.Disposable[] {
 	const reports = new VersionCache<Report>();
 	const generated = new VersionCache<Generated>();
 	const lensesChanged = new vscode.EventEmitter<void>();
+	const diagnostics = vscode.languages.createDiagnosticCollection("playthrough");
+	const latest = new Map<string, Generated>(); // the last generate answer, by module
+
+	/** What `result` leaves, each on its line of the module. */
+	const showLeft = (result: Generated) => {
+		latest.set(result.module, result);
+		const items: (Left | Survivor)[] = [...(result.left ?? []), ...(result.survivors ?? [])];
+		diagnostics.set(
+			vscode.Uri.file(path.join(root(), result.module)),
+			items.map((item) => {
+				const line = Math.max(item.line - 1, 0);
+				const severity = "likely" in item && item.likely ? vscode.DiagnosticSeverity.Hint : vscode.DiagnosticSeverity.Information;
+				const diagnostic = new vscode.Diagnostic(new vscode.Range(line, 0, line, 1000), leftMessage(item), severity);
+				diagnostic.source = "playthrough";
+				diagnostic.code = "change" in item ? "survivor" : "left";
+				return diagnostic;
+			}),
+		);
+		return result;
+	};
 
 	const run = <T>(args: string[]) => {
 		const folder = project();
@@ -42,7 +67,7 @@ export function registerGenerate(): vscode.Disposable[] {
 		reports.get(document.uri.fsPath, document.version, () => run<Report>(["inspect", toProjectPath(root(), document.uri.fsPath), "--json"]));
 	// A dry run: what generate would write, keyed by the module and the spec asking.
 	const dryRun = (module: string, key: string, version: number) =>
-		generated.get(`${module}|${key}`, version, () => run<Generated>(["generate", module, "--dry-run", "--json"]));
+		generated.get(`${module}|${key}`, version, () => run<Generated>(["generate", module, "--dry-run", "--json"]).then(showLeft));
 	const open = (file: string, line?: number) =>
 		vscode.window.showTextDocument(vscode.Uri.file(path.join(root(), file)), {
 			selection: line ? new vscode.Range(line - 1, 0, line - 1, 0) : undefined,
@@ -51,7 +76,7 @@ export function registerGenerate(): vscode.Disposable[] {
 	/** Writes the tests (of one member, or all untested) and opens the spec. */
 	const generate = async (module: string, member?: string) => {
 		try {
-			const result = await run<Generated>(["generate", module, "--json", ...(member ? ["--member", member] : [])]);
+			const result = showLeft(await run<Generated>(["generate", module, "--json", ...(member ? ["--member", member] : [])]));
 			if (result.problem) return void vscode.window.showWarningMessage(result.problem);
 			if (!result.written) vscode.window.showInformationMessage(`Every function of ${module} is tested already.`);
 			reports.clear();
@@ -167,6 +192,59 @@ export function registerGenerate(): vscode.Disposable[] {
 		},
 	};
 
+	/** Adds a test for what is left to the module's spec (written first if there is none), as a snippet to fill in. */
+	const addTest = async (module: string, item: Left | Survivor) => {
+		try {
+			let result = latest.get(module) ?? (await run<Generated>(["generate", module, "--dry-run", "--json"]));
+			if (!isFile(path.join(root(), result.file))) result = showLeft(await run<Generated>(["generate", module, "--json"]));
+			const editor = await open(result.file);
+			const text = editor.document.getText();
+			const line = insertLine(text);
+			if (line < 0) return void vscode.window.showWarningMessage(`${result.file} has no end) closing Playthrough.spec to add a test before.`);
+			const specFile = editor.document.uri.fsPath;
+			const modulePath = path.join(root(), module);
+			const alias =
+				requiredModules(text).find(({ target }) => path.normalize(resolveRequire(specFile, target, isFile) ?? "") === path.normalize(modulePath))
+					?.alias ?? result.alias;
+			const parts = stub(item, alias, result.alias);
+			const snippet = new vscode.SnippetString("\ttest(\"")
+				.appendPlaceholder(parts.name)
+				.appendText(`", function()\n\t\t-- ${parts.comment}\n\t\texpect(`)
+				.appendPlaceholder(parts.call)
+				.appendText(").toBe(")
+				.appendPlaceholder("expected")
+				.appendText(")\n\tend)\n\n");
+			await editor.insertSnippet(snippet, new vscode.Position(line, 0));
+		} catch (error) {
+			vscode.window.showErrorMessage(messageOf(error));
+		}
+	};
+
+	const quickFixes: vscode.CodeActionProvider = {
+		provideCodeActions(document, _range, context) {
+			const module = toProjectPath(root(), document.uri.fsPath);
+			const result = latest.get(module);
+			if (!result) return [];
+			return context.diagnostics
+				.filter((diagnostic) => diagnostic.source === "playthrough")
+				.flatMap((diagnostic) => {
+					const line = diagnostic.range.start.line + 1;
+					const list: (Left | Survivor)[] = diagnostic.code === "survivor" ? (result.survivors ?? []) : (result.left ?? []);
+					const item = list.find((each) => each.line === line && leftMessage(each) === diagnostic.message);
+					if (!item) return [];
+					const action = new vscode.CodeAction(`Add a test for this to ${result.file}`, vscode.CodeActionKind.QuickFix);
+					action.diagnostics = [diagnostic];
+					action.command = { title: action.title, command: "playthrough.addTest", arguments: [module, item] };
+					return [action];
+				});
+		},
+	};
+
+	// An edited module's lines move: what was left is shown again by the next generate.
+	const onChange = vscode.workspace.onDidChangeTextDocument((event) => {
+		if (event.contentChanges.length > 0 && diagnostics.has(event.document.uri)) diagnostics.delete(event.document.uri);
+	});
+
 	// A saved spec can change which members are tested.
 	const onSave = vscode.workspace.onDidSaveTextDocument((document) => {
 		if (isSpec(document.uri.fsPath)) {
@@ -178,7 +256,11 @@ export function registerGenerate(): vscode.Disposable[] {
 
 	return [
 		lensesChanged,
+		diagnostics,
+		onChange,
 		onSave,
+		vscode.commands.registerCommand("playthrough.addTest", addTest),
+		vscode.languages.registerCodeActionsProvider(LUAU, quickFixes, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
 		vscode.commands.registerCommand("playthrough.goToTest", goToTest),
 		vscode.commands.registerCommand("playthrough.generateTest", (module?: string, member?: string) => {
 			const editor = vscode.window.activeTextEditor;

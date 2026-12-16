@@ -7,9 +7,11 @@
 
 local process = require("@lune/process")
 local stdio = require("@lune/stdio")
+local task = require("@lune/task")
 local args = require("./util/args")
 local completions = require("./util/completions")
 local embedded = require("./embedded")
+local studio = require("./studio/studio")
 
 export type Command = {
 	name: string,
@@ -151,6 +153,9 @@ local function main(list: { string }): number
 	error(`unknown command {string.format("%q", parsed.command)} (see playthrough help)`, 0)
 end
 
+if process.env.PLAYTHROUGH_STOP_ON_EOF == "1" then
+	task.spawn(studio.untilClosed, stdio.readLine, process.exit)
+end
 local ok, code = pcall(main, process.args)
 if not ok then
 	stdio.ewrite(`playthrough: {code}\n`)

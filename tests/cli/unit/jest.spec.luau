@@ -2,7 +2,7 @@
 -- The Jest-Lua fixture (fixtures/jest) through the unit runner: specs that require by instance
 -- and return nothing, with Rojo's sourcemap of the fixture.
 local Playthrough = require("../../../packages/runtime/src")
-local instances = require("../../../packages/cli/src/unit/instances")
+local backstage = require("../../../packages/backstage/src")
 local place = require("../../../packages/cli/src/studio/place")
 local unit = require("../../../packages/cli/src/unit/run")
 local test, expect = Playthrough.test, Playthrough.expect
@@ -22,7 +22,7 @@ end
 
 return Playthrough.spec(function()
 	test("Jest-Lua specs run unchanged: requires by instance, each, todo, mocks and spies", function()
-		local tree = instances.new(place.sourcemap("fixtures/jest/default.project.json", "rojo"))
+		local tree = backstage.instances.new(place.sourcemap("fixtures/jest/default.project.json", "rojo"))
 		local results = unit.run({
 			{ file = `{ROOT}/Price.spec.lua`, path = {} },
 			{ file = `{ROOT}/Spies.test.lua`, path = {} },
@@ -42,7 +42,7 @@ return Playthrough.spec(function()
 	end)
 
 	test("game modules run on Lune's datatypes and instances, and follow Jest's fake timers", function()
-		local tree = instances.new(place.sourcemap("fixtures/jest/default.project.json", "rojo"))
+		local tree = backstage.instances.new(place.sourcemap("fixtures/jest/default.project.json", "rojo"))
 		local results = unit.run({
 			{ file = `{ROOT}/Spawner.spec.lua`, path = {} },
 			{ file = `{ROOT}/Cooldown.spec.lua`, path = {} },
@@ -65,7 +65,7 @@ return Playthrough.spec(function()
 	end)
 
 	test("the instance tree: names, parents, children and services", function()
-		local tree = instances.new({
+		local tree = backstage.instances.new({
 			name = "Game",
 			className = "DataModel",
 			children = {

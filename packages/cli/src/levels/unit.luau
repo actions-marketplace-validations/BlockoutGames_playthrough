@@ -6,7 +6,7 @@ local args = require("../util/args")
 local common = require("./common")
 local config = require("../config/config")
 local embedded = require("../embedded")
-local instances = require("../unit/instances")
+local sourcemap = require("../unit/sourcemap")
 local prepare = require("../coverage/prepare")
 local snapshots = require("../specs/snapshots")
 local terminal = require("../output/terminal")
@@ -25,7 +25,7 @@ function level.run(parsed: args.Parsed, settings: config.Config, picked: common.
 	for file, result in prepared do
 		replace[file] = result.source
 	end
-	local tree, treeProblem = instances.fromProject(settings.project, settings.builder)
+	local tree, treeProblem = sourcemap.tree(settings.project, settings.builder)
 	local globals = {}
 	local results = unit.run(picked.specs, {
 		tree = tree,

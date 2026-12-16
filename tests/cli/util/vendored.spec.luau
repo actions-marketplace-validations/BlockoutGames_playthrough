@@ -23,6 +23,13 @@ return Playthrough.spec(function()
 		expect(vendored.matches(`{FOLDER}/Playthrough`, FILES)).toBe(false)
 	end)
 
+	test("a copy empties the folder first", function()
+		vendored.copy(`{FOLDER}/Playthrough`, { ["Old.luau"] = "return 0" })
+		vendored.copy(`{FOLDER}/Playthrough`, FILES)
+		expect(fs.isFile(`{FOLDER}/Playthrough/Old.luau`)).toBe(false)
+		expect(fs.readFile(`{FOLDER}/Playthrough/init.luau`)).toBe("return {}")
+	end)
+
 	test("a folder of the project's own is not a copy init wrote", function()
 		vendored.copy(`{FOLDER}/Playthrough`, FILES)
 		expect(vendored.is(`{FOLDER}/Playthrough`)).toBe(false)

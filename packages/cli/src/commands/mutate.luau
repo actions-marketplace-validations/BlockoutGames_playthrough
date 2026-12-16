@@ -1,7 +1,9 @@
 --!strict
 -- playthrough mutate <module or folder>...: puts one small bug at a time into each module (see
 -- mutate/mutants.luau), runs the unit specs that require it, and lists the bugs no test caught.
--- Coverage says a line ran; a surviving mutant says no test checks what it does.
+-- Coverage says a line ran; a surviving mutant says no test checks what it does. A spec requires
+-- a module when it names it (specs/changed.luau) or when, run once, it loaded it: a spec whose
+-- helper builds the path (`paths.Shop`, "src/" .. name) names nothing.
 
 local fs = require("@lune/fs")
 local args = require("../util/args")
@@ -10,15 +12,16 @@ local common = require("../levels/common")
 local config = require("../config/config")
 local discover = require("../specs/discover")
 local embedded = require("../embedded")
-local instances = require("../unit/instances")
+local sourcemap = require("../unit/sourcemap")
 local mutants = require("../mutate/mutants")
 local paths = require("../util/paths")
-local selection = require("../specs/selection")
 local unit = require("../unit/run")
 
 -- A loop body may run this many times more than it did unmutated before the mutant is stopped.
 local LOOP_FACTOR = 20
 local LOOP_FLOOR = 1e6
+-- The global each module calls as it loads, in the run that finds the specs that load it.
+local LOADED = "__PTloaded"
 
 -- The module files named: files as given, folders searched for .luau files that are not specs.
 local function modules(positional: { string }): { string }
@@ -61,7 +64,7 @@ return {
 		local settings = config.load(args.text(parsed, "config"))
 		local minScore = args.integer(parsed, "min-score", 0, 0, 100)
 		local specs = common.specs(settings, common.UNIT)
-		local tree, treeProblem = instances.fromProject(settings.project, settings.builder)
+		local tree, treeProblem = sourcemap.tree(settings.project, settings.builder)
 
 		-- The first failure of the specs with `source` in place of `file`, if any; and how many loop
 		-- ticks the run took.
@@ -88,9 +91,6 @@ return {
 				replace = { [file] = source },
 				globals = globals,
 			})
-			if selection.failures(results) == 0 then
-				return nil, ticks
-			end
 			for _, result in results do
 				if result.error then
 					return `{result.file}: {result.error}`, ticks
@@ -101,13 +101,47 @@ return {
 					end
 				end
 			end
-			return "a spec failed", ticks
+			return nil, ticks
+		end
+
+		-- Each module's specs: those that name it, and those that loaded it when run once with
+		-- every module marking its load on its first line (so its lines keep their numbers). A
+		-- spec that names every module is not run for this.
+		local targets = modules(parsed.positional)
+		local pickedBy: { [string]: { discover.SpecFile } } = {}
+		local marked: { [string]: string } = {}
+		for _, file in targets do
+			pickedBy[file] = changed.select(specs, { file })
+			marked[file] = `_G.{LOADED}({string.format("%q", file)}); ` .. mutants.baseline(fs.readFile(file))
+		end
+		for _, spec in specs do
+			local missing = false
+			for _, file in targets do
+				missing = missing or table.find(pickedBy[file], spec) == nil
+			end
+			if missing then
+				unit.run({ spec }, {
+					tree = tree,
+					treeProblem = treeProblem,
+					runtime = settings.runtime,
+					runtimeFiles = embedded.runtime,
+					replace = marked,
+					globals = {
+						[mutants.TICK] = function() end,
+						[LOADED] = function(file: string)
+							if table.find(pickedBy[file], spec) == nil then
+								table.insert(pickedBy[file], spec)
+							end
+						end,
+					} :: { [string]: any },
+				})
+			end
 		end
 
 		local killedAll, totalAll = 0, 0
 		local untested = false
-		for _, file in modules(parsed.positional) do
-			local picked = changed.select(specs, { file })
+		for _, file in targets do
+			local picked = pickedBy[file]
 			if #picked == 0 then
 				print(`{file}: no unit spec requires it, so nothing can catch a mutant`)
 				untested = true

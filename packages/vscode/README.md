@@ -27,16 +27,18 @@ server. This extension runs them all from the Testing view.
 ## Features
 
 - **Every spec in the Testing view**: Unit, Integration and End-to-end, down to each test.
-- **Run from anywhere**: the tree, the ▶ in the gutter, or a command.
+- **Run from anywhere**: the tree, the ▶ in the gutter, or a command; or continuously, again on
+  each save.
 - **Failures at their line**: the message sits on the failing line and opens in a peek.
-- **Tests from your code**: Ctrl+Shift+T between a module and its tests, a CodeLens per function,
+- **Tests from your code**: Go to Test between a module and its tests, a CodeLens per function,
   and whole tests offered as you type `test`.
 - **End-to-end specs from your game**: its real buttons, remotes and prompts completed as you
   type, from the last `playthrough survey`.
 - **Coverage in the editor**: covered and missed lines, functions and branches.
-- **One-click Studio plugin link**: start `playthrough serve` from the status bar.
+- **One-click Studio plugin link**: start `playthrough serve` from the status bar. It listens on
+  this computer only (localhost), for the Studio plugin.
 - **`playthrough.toml` checking**: completion and errors for every setting.
-- **Snippets** for specs, tests, hooks and expectations.
+- **Snippets** for specs, tests, hooks, expectations, mocks and Backstage stages.
 
 ## Table of contents
 
@@ -66,7 +68,7 @@ Integration and end-to-end specs also need Roblox Studio, installed and signed i
 <summary><b>The Testing view</b></summary>
 <br>
 
-Spec files are grouped under **Unit**, **Integration** and **End-to-end**, each with its
+Spec files are grouped under your project, then **Unit**, **Integration** and **End-to-end**, each with its
 `describe` blocks and tests. The tree refreshes when you save a spec or `playthrough.toml`.
 
 <img src="images/test-explorer.png" width="900" alt="The Testing view listing spec files, describe blocks and tests">
@@ -86,11 +88,13 @@ is in the **Test Results** panel.
 <summary><b>Tests from your code</b></summary>
 <br>
 
-As IntelliJ does for JUnit. In a module, **Ctrl+Shift+T** opens its spec, or offers to generate
-one. In a spec, it goes back to the module. Each exported function has a CodeLens: **N tests**
+As IntelliJ does for JUnit. In a module, **Go to Test or Create Test** (in the editor's
+right-click menu) opens its spec, or offers to generate one. In a spec, it goes back to the module. Each exported function has a CodeLens: **N tests**
 lists them, **Generate test** writes its tests, with arguments built from its types, edge cases
 and a TODO for each exact value. In a spec, type `test` to insert a whole test for a function of
-the module that has none, its arguments as tab stops.
+the module that has none, its arguments as tab stops. What generation leaves, each branch no test
+takes and each code change no test catches, shows on its line with a quick fix that adds a test
+for it to the spec.
 </details>
 
 <details>
@@ -136,8 +140,8 @@ extension. Every setting is completed and described, and unknown keys or bad val
 <summary><b>Snippets</b></summary>
 <br>
 
-In a `.luau` file, type `spec`, `unitspec`, `test`, `describe`, `beforeEach`, `expect` or `click`
-and press Tab.
+In a `.luau` file, type `spec`, `unitspec`, `test`, `describe`, `beforeEach`, `expect`, `click`,
+`mock`, `spy`, `when`, `strict`, `stubGlobal`, `backstage` or `advance` and press Tab.
 </details>
 
 ## Commands
@@ -147,12 +151,12 @@ and press Tab.
 | **Run Current File**            | Runs the spec file open in the editor.              |
 | **Run Test at Cursor**          | Runs the test or `describe` block above the cursor. |
 | **Rerun Failed Tests**          | Runs only the tests that failed last time.          |
-| **Go to Test or Create Test**   | Ctrl+Shift+T: between a module and its specs.       |
+| **Go to Test or Create Test**   | Between a module and its specs.                     |
 | **Generate Tests for This Module** | Writes tests for the module's untested functions. |
 | **Show Report**                 | Opens the HTML report in your browser.              |
 | **Set Up Project (init)**       | Adds `playthrough.toml` and an example spec.        |
 | **Check Setup (doctor)**        | Checks everything a run needs.                      |
-| **Start / Stop / Toggle Serve** | Runs `playthrough serve` for the Studio plugin.     |
+| **Start / Stop / Toggle Serve** | Runs `playthrough serve` on localhost for the Studio plugin. |
 
 Every command is under **Playthrough:** in the Command Palette.
 
@@ -162,7 +166,6 @@ Every command is under **Playthrough:** in the Command Palette.
 | --------------------- | --------------- | ------------------------------------------------------------------ |
 | `playthrough.command` | `"playthrough"` | The command that runs the CLI. Quote a word that contains a space. |
 | `playthrough.env`     | `{}`            | Environment variables for every run, such as `PLAYTHROUGH_STUDIO`. |
-| `playthrough.headed`  | `false`         | Show Studio's windows during runs. Off, Studio runs out of sight.  |
 
 ## Troubleshooting
 

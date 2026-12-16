@@ -11,7 +11,15 @@ Declaring a spec and its tests: options, `test`, `describe`, fixtures, fake time
 | `Playthrough.describe`                   | Groups tests ([below](#describe)). The same function as `test.describe`. |
 | `Playthrough.expect`                     | Assertions (below).                                                   |
 | `Playthrough.jest`                       | `fn`, `spyOn` and the other mock helpers ([Mocks](expect.md#mocks)); Jest-Lua specs get it as the global `jest`. |
+| `Playthrough.mock(target, value?)`, `Playthrough.spy(target)` | A table, or (unit specs) a module path or `"@lune/<name>"`, with every function a mock that returns nil, or that calls the real one; with `value`, the module's requires get it ([Mocking](../../guide/mocking.md)). |
+| `Playthrough.when(fn, ...)`              | Stubs a mock function for these arguments: `.returns(...)`, `.returnsOnce(...)`, `.errors(problem)`, `.calls(fn)` ([Mocking](../../guide/mocking.md#stubbing-by-arguments)). |
+| `Playthrough.strict(mock)`               | Refuses calls no stub matches; fails a test that leaves a stub unused ([Mocking](../../guide/mocking.md#strict-mocks)). |
+| `Playthrough.stubGlobal(name, value)`    | The modules a unit spec file loads from then on see the global `name` as `value` ([Mocking](../../guide/mocking.md)). Unit specs only. |
+| `Playthrough.mocked(fn)`                 | The mock object behind a mock function, with `mock.calls` and Jest's methods. |
 | `Playthrough.timers`                     | Fake timers for unit specs ([Fake timers](#fake-timers)).             |
+| `Playthrough.source(path)`               | A file's text for a unit spec that loads it itself with its own stand-ins; with `--coverage` it is the instrumented copy, counted when the chunk's environment has the spec's `_G`. Unit specs only. |
+| `Playthrough.backstage(options?)`        | A stage of Backstage, a small Roblox engine that runs your game's modules in a unit spec ([Unit specs with Backstage](../../guide/backstage.md#the-api)). Unit specs only. |
+| `Playthrough.cloud()`                    | What several stages share: their clock, DataStores, MessagingService and MemoryStoreService ([Unit specs with Backstage](../../guide/backstage.md#the-api)). Unit specs only. |
 | `Playthrough.dataStores()`               | The session's in-memory DataStoreService on the server ([Saves](remotes.md#saves)). |
 | `Playthrough.clientFunction(name, fn)`   | Declares code a test can run on one client with `client:call`. Call it at the top level of the spec module; `name` is unique across the session. |
 | `Playthrough.version`                    | The runtime's version, such as `"0.1.0"`.                             |
@@ -173,6 +181,9 @@ end)
 In a unit spec, `Playthrough.timers` takes over time for the modules the spec requires:
 `task.delay`, `task.wait`, `task.defer`, `os.clock` and `os.time` follow a clock the test moves,
 so code that waits runs at once. Times are seconds. Every test starts with real time.
+While fake time is on, it moves each [stage](../../guide/backstage.md) the test made as well:
+`advance` advances the stage's clock, `runAll` and `runOnlyPending` run its waits and delays,
+and `pending` counts them (stages on one cloud share one clock, moved once).
 
 | Call                            | Does                                                            |
 | ------------------------------- | --------------------------------------------------------------- |

@@ -50,15 +50,28 @@ A file belongs to a level in one of two ways:
 - **By folder.** `*.spec.luau` and `*.test.luau` (and Jest-Lua's `.lua`) belong to the level whose
   `specs` holds them. `specs` is a folder or a glob (`"src/**/*.spec.luau"`).
 
-A file two levels claim (`[unit] specs = "tests"` holds `tests/integration/Saves.spec.luau` too)
-is an error that names both levels: move the file, give it a level suffix, or narrow a `specs`.
+A level folder inside another level's takes its own files: with `[unit] specs = "tests"` and
+`[integration] specs = "tests/integration"`, `tests/integration/Saves.spec.luau` is an integration
+spec and the rest of `tests` is unit. A file that a glob and a folder both claim is an error that
+names both levels: move the file, give it a level suffix, or narrow a `specs`.
 Hidden folders, `node_modules`, Wally's `Packages`, `DevPackages` and `ServerPackages`, and
 folders with their own `playthrough.toml` (another project) are not searched.
 
+Two other kinds of file live in the level folders:
+
+- **Helpers.** Any other `.luau` file (`tests/unit/shop/fixture.luau`) is never run as a spec:
+  put a fixture beside the specs that use it and require it by its relative path.
+- **Swap files.** `Features.swap.luau` in the integration or end-to-end folder stands in for
+  the game file at the same path under `src/` in the Studio test place, for both Studio levels:
+  `tests/integration/Config/Features.swap.luau` replaces `src/Config/Features.luau`, to turn a
+  system on for the tests only. Unit runs never see it, and the replaced file is left out of
+  coverage. (`src/` is the first `[coverage] include` folder that has the file; `[studio]
+  swap` names a game file whose path does not mirror.)
+
 ### Why a folder per level
 
-- **Each level runs in a different place.** Unit specs run in Lune and must not touch the
-  engine; integration specs need a server; end-to-end specs need players. A folder says which,
+- **Each level runs in a different place.** Unit specs run in Lune, with at most a small
+  [stage](backstage.md) for an engine; integration specs need a server; end-to-end specs need players. A folder says which,
   before anyone opens the file.
 - **CI splits by level.** `playthrough test --unit` on every push and the Studio levels on a
   runner with Studio: one flag each, no globs to keep in step.

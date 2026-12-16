@@ -86,4 +86,29 @@ return Playthrough.spec(function()
 		expect(page).never.toContain("opens")
 		expect(traceReport.html({ { file = "a", logs = {}, seconds = 0, tests = {} } })).toBeNil()
 	end)
+
+	test("each player command reads as the test wrote it", function()
+		local function say(name: string, args: { [string]: any }): string
+			return Trace.describe(name, args)
+		end
+		local point = Vector2.new(10, 20)
+		local part = Instance.new("Part")
+		part.Name = "Kiosk"
+		expect(say("waitFor", { steps = BUY, state = "visible" })).toBe(
+			'getByRole("button", { name = "Buy" }).waitFor({ state = "visible" })'
+		)
+		expect(say("query", { steps = BUY, query = "textContent", params = {} })).toBe(
+			'getByRole("button", { name = "Buy" }).textContent()'
+		)
+		expect(say("hold", { key = "W", seconds = 2 })).toBe('hold("W", 2)')
+		expect(say("type", { text = "Ada" })).toBe('type("Ada")')
+		expect(say("mouseMove", { point = point })).toBe("mouseMove(10, 20)")
+		expect(say("mouseClick", { point = point, button = "right", count = 2 })).toBe(
+			'mouseClick(10, 20, { button = "right", count = 2 })'
+		)
+		expect(say("wheel", { point = point, delta = -1 })).toBe("wheel(10, 20, -1)")
+		expect(say("moveTo", { target = Vector3.new(1, 2, 3) })).toBe("moveTo(1, 2, 3)")
+		expect(say("triggerPrompt", { prompt = part })).toBe("triggerPrompt(Kiosk)")
+		expect(say("clickPart", { part = part, button = "left" })).toBe('clickPart(Kiosk, { button = "left" })')
+	end)
 end)

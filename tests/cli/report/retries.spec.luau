@@ -83,6 +83,14 @@ return Playthrough.spec(function()
 		expect(github.summary({ combined }, 1, "end-to-end")).toContain("**1** passed (1 flaky)")
 	end)
 
+	test("an earlier attempt's long error is cut short", function()
+		local long = string.rep("x", attempts.ERROR_LENGTH + 10)
+		local first = result({ a = "failed" })
+		first.tests[1].error = long
+		local combined: any = attempts.combine({ first, result({ a = "passed" }) })
+		expect(combined.tests[1].earlier[1].error).toBe(string.sub(long, 1, attempts.ERROR_LENGTH) .. "…")
+	end)
+
 	test("one attempt is returned as it is", function()
 		local only = result({ a = "passed" })
 		expect(attempts.combine({ only })).toBe(only)

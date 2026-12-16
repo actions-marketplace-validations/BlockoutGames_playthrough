@@ -1,5 +1,6 @@
 --!strict
 local Playthrough = require("../../../packages/runtime/src")
+local process = require("@lune/process")
 local paths = require("../../../packages/cli/src/util/paths")
 local test, expect = Playthrough.test, Playthrough.expect
 
@@ -19,6 +20,13 @@ return Playthrough.spec(function()
 		expect(paths.isAbsolute("C:\\Users\\me")).toBe(true)
 		expect(paths.isAbsolute("/home/me")).toBe(true)
 		expect(paths.isAbsolute("e2e/Shop.e2e.luau")).toBe(false)
+	end)
+
+	test("absolute joins a relative path to the working folder; native writes it as the OS does", function()
+		expect(paths.absolute("C:\\Users\\me")).toBe("C:/Users/me")
+		expect(paths.absolute("e2e/Shop.e2e.luau")).toBe(paths.join(process.cwd, "e2e/Shop.e2e.luau"))
+		local native = paths.native("/home/me/place.rbxl")
+		expect(native).toBe(if process.os == "windows" then "\\home\\me\\place.rbxl" else "/home/me/place.rbxl")
 	end)
 
 	test("instanceName drops .luau and Rojo's script suffixes", function()

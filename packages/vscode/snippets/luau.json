@@ -46,7 +46,7 @@
 	"expect": {
 		"prefix": "expect",
 		"description": "An assertion",
-		"body": ["expect(${1:value}).${2|toBe,toEqual,toBeTruthy,toHaveText,toContainText|}(${3})"]
+		"body": ["expect(${1:value}).${2|toBe,toEqual,toBeTruthy,toHaveText,toContainText,toHaveBeenCalledWith,toHaveBeenCalledTimes,toHaveNoOtherCalls|}(${3})"]
 	},
 	"click": {
 		"prefix": "click",
@@ -69,5 +69,40 @@
 		"prefix": "check",
 		"description": "Run a check on generated inputs; shrink a failure to the smallest input",
 		"body": ["Playthrough.check({ Playthrough.gen.${1:integer}() }, function(${2:value})", "\t$0", "end)"]
+	},
+	"Mock a module": {
+		"prefix": "mock",
+		"description": "Unit specs: every later require of the module gets a copy whose functions are mocks returning nil",
+		"body": ["local ${1:fs} = Playthrough.mock(\"${2:@lune/fs}\")"]
+	},
+	"Spy on a module": {
+		"prefix": "spy",
+		"description": "Unit specs: every later require of the module gets a copy whose functions call the real ones until stubbed",
+		"body": ["local ${1:fs} = Playthrough.spy(\"${2:@lune/fs}\")"]
+	},
+	"Stub by arguments": {
+		"prefix": "when",
+		"description": "What a mock function does when called with these arguments",
+		"body": ["Playthrough.when(${1:fs.readFile}, ${2:\"config.json\"}).${3|returns,returnsOnce,errors,calls|}(${4})"]
+	},
+	"Strict mock": {
+		"prefix": "strict",
+		"description": "A mock that refuses calls no stub matches, and fails the test on a stub never used",
+		"body": ["local ${1:fs} = Playthrough.strict(Playthrough.mock(\"${2:@lune/fs}\"))"]
+	},
+	"Stub a global": {
+		"prefix": "stubGlobal",
+		"description": "Unit specs: the modules this spec loads from now on see the global as this value",
+		"body": ["local ${1:printed} = Playthrough.stubGlobal(\"${2:print}\", (Playthrough.jest.fn()))"]
+	},
+	"Backstage": {
+		"prefix": "backstage",
+		"description": "Unit specs: the game's modules in Lune, on a stage of Backstage's small Roblox engine",
+		"body": ["local stage = Playthrough.backstage({ side = \"${1|server,client|}\" })", "local ${2:Module} = stage:require(\"${3:src/server/Module.luau}\")", "$0"]
+	},
+	"Advance a stage": {
+		"prefix": "advance",
+		"description": "Move a stage's clock on in 60 Hz frames, running what is due",
+		"body": ["stage:advance(${1:1})"]
 	}
 }

@@ -22,6 +22,21 @@ return Playthrough.spec(function()
 		expect(Values.diff(1, "1")).toBe('value: got 1, expected "1"')
 	end)
 
+	test("a table that hides its metatable is compared by identity and printed with tostring", function()
+		local function opaque(name: string): any
+			return setmetatable({}, {
+				__tostring = function()
+					return name
+				end,
+				__metatable = "locked",
+			})
+		end
+		local a, b = opaque("Lamp"), opaque("Lamp")
+		expect(Values.diff(a, a)).toBeNil()
+		expect(Values.diff(a, b)).toBe("value: got Lamp, expected Lamp")
+		expect(Values.format({ a })).toBe("{ Lamp }")
+	end)
+
 	test("diff treats two NaNs as equal", function()
 		expect(Values.diff(0 / 0, 0 / 0)).toBeNil()
 	end)

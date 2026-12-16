@@ -75,7 +75,8 @@ end)
 - **Fake timers.** `jest.useFakeTimers()`, `jest.useRealTimers()`, `jest.advanceTimersByTime(ms)`,
   `jest.runAllTimers()`, `jest.runOnlyPendingTimers()`, `jest.getTimerCount()` and
   `jest.setSystemTime(ms)`. The modules a spec requires see `task.delay`, `task.wait`,
-  `task.defer`, `os.clock` and `os.time` follow the fake clock. Each test starts with real time.
+  `task.defer`, `os.clock` and `os.time` follow the fake clock, and so does each stage the test
+  made (`Playthrough.backstage`). Each test starts with real time.
 
 ```lua
 it("recharges after its delay, without waiting", function()

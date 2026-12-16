@@ -12,7 +12,7 @@ playthrough mcp                          Serve Playthrough's tools to AI agents 
 playthrough show-report [folder]         Open the HTML report of the last runs in the browser
 playthrough merge-reports <paths...>     Join the reports of several runs (CI shards) into one
 playthrough serve [--port n]             Let the Studio plugin run the specs in an open Studio
-playthrough init [--runtime]             Add playthrough.toml and an example spec; --runtime: only the runtime copy
+playthrough init [--runtime|--agents]    Set up a project: config, example specs, runtime, AI agents
 playthrough doctor                       Check that everything a run needs is here
 playthrough config                       Show every setting and where it came from
 playthrough hooks install|uninstall      Add git hooks that run the unit specs before commits and pushes
@@ -244,16 +244,33 @@ says what it reads and how it decides a function is tested.
 ## `playthrough generate`
 
 ```sh
-playthrough generate src/shared/Prices.luau [--level unit|integration] [--member <name>] [--dry-run] [--json]
+playthrough generate src/shared/Prices.luau [--level unit|integration] [--member <name>] [--static] [--dry-run] [--json]
 ```
 
-Writes a test for each function no spec tests yet, with arguments built from its parameter
-types, a test per edge case of each parameter, and a TODO where the exact value is yours to
-write. The spec goes in the level's folder at the module's path
-(`tests/unit/shared/Prices.spec.luau`). An existing spec only gains tests: nothing it has is
-changed. `--member` keeps one function's tests, `--dry-run` prints the file instead of writing
-it, and `--json` prints what it wrote or would write, with each test's code and a VS Code
-snippet. See [Generating tests](../guide/generating-tests.md).
+Writes tests for each function no spec tests yet by running it: each function is called with
+arguments built from its parameter types and their edge cases, in a sandbox where Lune's `fs`,
+`process`, `net` and `stdio` are mocks, and each call becomes a test that expects exactly what it
+did (the value, the error, what it changed). It then searches, for up to 20 seconds, for calls
+that reach code the others did not: arguments changed one way at a time and toward the numbers
+and strings the source holds (and the modules it requires), strings its patterns match, the
+lengths it compares, arguments made equal to one another, arguments of unknown shape learned from
+what the code reads, and the functions of objects calls return, called in turn. While the specs
+leave some of the module unrun, functions they test are searched too. Only the fewest calls that
+keep every line reached and every mutant caught, beyond what the specs already reach and catch,
+are written. At the unit level the module's unit specs run before
+and after: it prints the lines, branches and mutants they cover and catch, then what is left, each
+branch arm no test takes (its condition and the way it must go) and each mutant no test catches,
+marked when it is likely equivalent. A module
+that names the engine (`game`, `Instance`, ...) runs on a stage (`Playthrough.backstage()`) made by each
+test. The spec is run
+twice before it is written; what fails is left out. Calls that crashed or never finished are printed as findings. `--static`
+writes tests from the source alone instead, with a TODO where the exact value is yours to write.
+The spec goes in the level's folder at the module's path (`tests/unit/shared/Prices.spec.luau`).
+An existing spec only gains tests: nothing it has is changed. `--member` keeps one function's
+tests, `--dry-run` prints the file instead of writing it, and `--json` prints what it wrote or
+would write, with each test's code, a VS Code snippet, the findings, what was left out, the
+measure before and after (`before`, `after`), what is left (`left`) and the survivors. See
+[Generating tests](../guide/generating-tests.md).
 
 `--json` takes a file name for `run` and `test` (and `survey`, where `-` prints it), and no value for `inspect` and `generate`.
 
@@ -356,8 +373,12 @@ A mutant that does not compile (a `<` inside a type) is left out. A mutant that 
 stopped, and counts as caught. Some survivors change nothing a caller can see (`i < n` and
 `i ~= n` in a loop that counts up by one): read each before writing a test for it.
 
-Only unit specs run, and only those whose `require` names the module, so a module tested only
-through another module, or only end to end, has no spec to catch its mutants. The specs must pass
+Only unit specs run, and only those that require the module: their `require` names it, or, run
+once before the mutants, they loaded it (a spec whose helper builds the path, `paths.Shop` or
+`"src/" .. name`, or that loads it with `stage:require`). That first run is one pass over the
+specs that do not name every module given. A spec that loads the module only through another
+module counts too; one that tests it only end to end does not, and neither does a module with no
+unit spec at all. The specs must pass
 unmutated first. `--min-score <percent>` exits with 1 when fewer mutants are caught, for CI.
 Options: `--min-score`, `--config`.
 
@@ -377,11 +398,13 @@ or the folder you name (`playthrough show-report shards/merged`). The page needs
 
 Joins the reports of several runs, such as the shards of a CI job, into one: their results side
 by side and their coverage added up. Each path is a report folder, a folder holding report
-folders, or a `data/*.json` file. The result goes to `.playthrough/`, or to `--report <folder>`
-. Failed tests do not change its exit code, because each shard's own job reports them. Coverage
+folders, or a `data/*.json` file. The result goes to `.playthrough/`, or to `--report <folder>`.
+Failed tests do not change its exit code, because each shard's own job reports them. Coverage
 does: a shard run with `--shard` measures only part of the run and leaves the `[coverage]`
 minimums alone, and `merge-reports` checks them on the merged coverage, exiting 1 when one is not
-met. See [Merging reports](../tools/report.md#shards-merging-reports).
+met. With `[coverage] combine = true`, the minimums apply to the coverage of every level given
+added together (unit, integration and e2e): a `playthrough test` that runs every level the
+project has checks them too, and a run of fewer levels does not. See [Merging reports](../tools/report.md#shards-merging-reports).
 
 ```bash
 playthrough merge-reports shard-1 shard-2 shard-3 --report merged
@@ -401,16 +424,25 @@ It runs until stopped with Ctrl+C. Options: `--config`, `--port`.
 Writes `playthrough.toml` (every default written out), an example spec in each level's folder
 (`tests/unit`, `tests/integration`, `tests/e2e`), a minimal `default.project.json` when the
 folder has no Rojo project, and the runtime at `runtime` (`DevPackages/Playthrough`) when nothing
-is there, for specs' requires and editor types. It adds `.playthrough/` to `.gitignore`, and
-installs the agent skill in `.agents/skills/` and `.claude/skills/` when the project has those
-folders ([AI agents](../tools/ai.md)). Files that exist are left alone, and each is named; the runtime copy
-`init` wrote itself is brought up to date when it differs from the CLI's, and a copy of the project's own is
-never touched.
+is there, for specs' requires and editor types. It adds `.playthrough/` to `.gitignore`, and sets
+up AI agents ([AI agents](../tools/ai.md#what-init-sets-up)): the skill in `.agents/skills/` and
+`.claude/skills/`, the `playthrough` MCP server in `.mcp.json`, `.vscode/mcp.json` and (when
+`.cursor/` exists) `.cursor/mcp.json`, a marked block in `AGENTS.md` and `CLAUDE.md` (a new
+`AGENTS.md` when there is neither), and the extension in `.vscode/extensions.json`. Files that
+exist are left alone, and each is named; JSON files gain only init's entry, and the runtime and
+skill copies `init` wrote itself are brought up to date when they differ from the CLI's. A copy
+of the project's own, or one someone edited, is never touched.
+
+`--runtime` writes or refreshes only the runtime copy (editor types after a fresh clone).
+`--agents` does only the agent setup, for a project set up before; `--no-agents` leaves it out.
 
 ## `playthrough doctor`
 
 Checks the config, Roblox Studio, the builder (Rojo or Argon), the project, the spec folder and the runtime, and
 says what is missing. Options: `--config`, `--studio`, `--runner`. Exits with `2` when something is.
+It also reports the AI agent setup (the skill copies, missing, outdated or edited; the MCP configs;
+the block in `AGENTS.md` and `CLAUDE.md`) as `warn` lines, with `playthrough init --agents` to fix
+them; those do not count as problems.
 
 `--runner` also checks the machine as a CI runner for Studio: that the process has a desktop
 session (a runner installed as a Windows service runs in session 0, where Studio cannot open)
@@ -446,5 +478,6 @@ Prints a script that completes the commands and each command's options in your s
 | -------------------- | -------------------------------------------------------- |
 | `PLAYTHROUGH_STUDIO` | The Studio executable, when `--studio` and the config do not name one. |
 | `PLAYTHROUGH_MCP_CLI` | The command line `playthrough mcp` runs tests with (default `playthrough`). |
+| `PLAYTHROUGH_STOP_ON_EOF` | `1`: when the command's input closes, it stops the Studio sessions it started and exits 130. Editors set it to stop a run. |
 | `NO_COLOR`           | No colour in the output.                                 |
 | `FORCE_COLOR`        | Colour even when the output is not a terminal (CI logs). |

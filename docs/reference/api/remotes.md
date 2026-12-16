@@ -116,9 +116,13 @@ return Playthrough.spec({
 end)
 ```
 
-Stores have `GetAsync`, `SetAsync`, `UpdateAsync`, `RemoveAsync` and `IncrementAsync`; a value
-DataStores would refuse (an Instance, a function) fails the same way. Versions and key listing
-are not there yet. A spec file's saves carry over from test to test, as they
+Stores have `GetAsync`, `SetAsync`, `UpdateAsync`, `RemoveAsync` and `IncrementAsync`, each with
+Roblox's key info (version, times, user ids, metadata); a value DataStores would refuse (an
+Instance, a function) fails the same way. Every write is a version (`GetVersionAsync`,
+`ListVersionsAsync`), and `ListKeysAsync` and `ListDataStoresAsync` list in pages. The service's
+`fail(method, message?, times?)` makes calls fail (`"*"`: every method), `budget(requestType, n)`
+sets what `GetRequestBudgetForRequestType` answers (100 otherwise) and `requests` counts calls by
+method. A spec file's saves carry over from test to test, as they
 would live; each spec file starts again from its `dataStores`. For ProfileStore, see
 [Packages](../../guide/packages.md#profilestore-and-datastores).
 

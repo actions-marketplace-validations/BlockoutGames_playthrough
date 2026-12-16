@@ -35,6 +35,7 @@ local SWAPS: { [string]: string } = {
 
 export type Mutant = {
 	line: number,
+	start: number, -- the byte the changed token starts at
 	from: string,
 	to: string,
 	source: string,
@@ -84,7 +85,10 @@ function mutants.of(source: string): ({ Mutant }, number)
 		if to then
 			local mutated = build(source, tokens, index, to)
 			if compiles(mutated) then
-				table.insert(found, { line = token.line, from = token.value, to = to, source = mutated })
+				table.insert(
+					found,
+					{ line = token.line, start = token.start, from = token.value, to = to, source = mutated }
+				)
 			else
 				skipped += 1
 			end

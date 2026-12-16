@@ -134,6 +134,9 @@ export type Launched = {
 	child: any,
 }
 
+-- Every Studio this run launched and has not stopped, so a run told to end can stop them all.
+local running: { [Launched]: boolean } = {}
+
 -- Show Studio's windows (--headed or [studio] headed); the levels set it. Off Windows they
 -- always show.
 studio.headed = false
@@ -291,9 +294,6 @@ end
 
 -- Starts Studio on `placeFile` with `bootFile`, writing its log to `logFile`, without waiting.
 function studio.launch(executable: string, placeFile: string, bootFile: string, logFile: string): Launched
-	if fs.isFile(logFile) then
-		fs.removeFile(logFile)
-	end
 	local launchedAt = datetime.now().unixTimestampMillis
 	local arguments = {
 		"--task",
@@ -326,6 +326,7 @@ function studio.launch(executable: string, placeFile: string, bootFile: string, 
 		logFile = logFile,
 		child = child,
 	}
+	running[launched] = true
 	task.spawn(function()
 		launched.code = child:status().code
 		launched.finished = true
@@ -336,12 +337,25 @@ end
 -- Stops a launched Studio with its test clients and waits (a few seconds at most) for it to go.
 -- Run on one that has quit too: a session Studio ended early can leave its clients open.
 function studio.stop(launched: Launched)
+	running[launched] = nil
 	stopTree(launched.placeFile)
 	pcall(launched.child.kill, launched.child)
 	local grace = os.clock() + 10
 	while not launched.finished and os.clock() < grace do
 		task.wait(0.1)
 	end
+end
+
+-- Reads `read` (stdin) to its end, then stops every Studio this run launched and exits 130: an
+-- editor ends a run by closing its input (PLAYTHROUGH_STOP_ON_EOF), so nothing kills it from outside.
+function studio.untilClosed(read: () -> string, exit: (code: number) -> ())
+	repeat
+		local line = read()
+	until line == ""
+	for launched in running do
+		studio.stop(launched)
+	end
+	exit(130)
 end
 
 -- The log of a Studio that has quit.

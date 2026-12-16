@@ -49,7 +49,12 @@ function place.runtimeMount(runtime: string): (Mount, string)
 		local parent = table.clone(segments)
 		table.remove(parent)
 		if #parent == 0 then
-			return { segments = segments, source = runtime }, "project"
+			-- A runtime that is one file keeps its extension: Rojo's $path names the file.
+			local file = if fs.isDir(runtime)
+				then runtime
+				elseif fs.isFile(runtime .. ".luau") then runtime .. ".luau"
+				else runtime .. ".lua"
+			return { segments = segments, source = file }, "project"
 		end
 		return { segments = parent, source = table.concat(parent, "/") }, "project"
 	end
@@ -213,8 +218,12 @@ function place.sourcemap(projectFile: string, builder: string): any
 	if not fs.isDir(place.WORK) then
 		fs.writeDir(place.WORK)
 	end
-	local mapFile = paths.join(place.WORK, "sourcemap.json")
-	exec(builder, { "sourcemap", projectFile, "--output", mapFile })
+	-- A name of this process's own: runs side by side (test shards) share the work folder.
+	local own = string.gsub(`{os.clock()}{tostring({})}`, "%W", "")
+	local mapFile = paths.join(place.WORK, `sourcemap-{own}.json`)
+	-- Folders with no scripts too: code finds them by path (Remo's `container`).
+	local nonScripts = if builder == "argon" then "--non-scripts" else "--include-non-scripts"
+	exec(builder, { "sourcemap", projectFile, "--output", mapFile, nonScripts })
 	local folder = string.match(paths.normalize(projectFile), "^(.*)/[^/]*$")
 	local function rebase(node: any)
 		for index, file in node.filePaths or {} do
@@ -226,6 +235,7 @@ function place.sourcemap(projectFile: string, builder: string): any
 	end
 	-- Rojo writes null for a project with no scripts yet.
 	local map = serde.decode("json", fs.readFile(mapFile)) or { name = "Game", className = "DataModel" }
+	fs.removeFile(mapFile)
 	rebase(map)
 	return map
 end

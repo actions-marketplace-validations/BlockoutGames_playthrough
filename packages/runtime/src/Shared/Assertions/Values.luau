@@ -24,6 +24,20 @@ local function isAsymmetric(value: any): boolean
 	return type(value) == "table" and getmetatable(value) == ASYMMETRIC
 end
 
+-- A table that hides its metatable (a unit-spec stage's Instance) is a value of its own: compared
+-- by identity and printed with tostring, like the userdata it stands for.
+local function isOpaque(value: any): boolean
+	return type(value) == "table" and type(getmetatable(value)) == "string"
+end
+
+-- A unit-spec stage's Instance: an opaque table with a ClassName.
+function Values.isInstance(value: any): boolean
+	return isOpaque(value)
+		and pcall(function()
+			return type(value.ClassName) == "string" or error("no ClassName")
+		end)
+end
+
 local function isArray(value: { [any]: any }): boolean
 	local count = 0
 	for _ in value do
@@ -36,7 +50,7 @@ end
 function Values.format(value: any, depth: number?): string
 	local level = depth or 0
 	local kind = typeof(value)
-	if isAsymmetric(value) then
+	if isAsymmetric(value) or isOpaque(value) then
 		return tostring(value)
 	elseif kind == "string" then
 		return string.format("%q", value)
@@ -69,11 +83,20 @@ function Values.format(value: any, depth: number?): string
 	return tostring(value)
 end
 
+-- Whether two values are one: `==`, or two EnumItems of one name. (A unit spec's stage hands out
+-- its own stand-in for each EnumItem; the spec names Lune's.)
+function Values.same(actual: any, expected: any): boolean
+	return actual == expected
+		or typeof(actual) == "EnumItem"
+			and typeof(expected) == "EnumItem"
+			and tostring(actual) == tostring(expected)
+end
+
 -- The path to the first difference between two values, or nil when they are deeply equal.
 -- `partial`: keys `actual` has and `expected` does not are allowed (toMatchObject).
 function Values.diff(actual: any, expected: any, path: string?, partial: boolean?): string?
 	local here = path or ""
-	if actual == expected then
+	if Values.same(actual, expected) then
 		return nil
 	end
 	if isAsymmetric(expected) then
@@ -81,7 +104,7 @@ function Values.diff(actual: any, expected: any, path: string?, partial: boolean
 			then nil
 			else `{if here == "" then "value" else here}: got {Values.format(actual)}, expected {expected.description}`
 	end
-	if type(actual) ~= "table" or type(expected) ~= "table" then
+	if type(actual) ~= "table" or type(expected) ~= "table" or isOpaque(actual) or isOpaque(expected) then
 		-- NaN is the one value not equal to itself; two NaNs count as equal here.
 		if actual ~= actual and expected ~= expected then
 			return nil

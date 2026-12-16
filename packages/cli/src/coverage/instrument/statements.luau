@@ -339,6 +339,7 @@ function statements.find(source: string): ({ Statement }, { Function }, { Branch
 		end
 	end
 
+	-- Called only where isArguments said so.
 	local function arguments()
 		if is("(") then
 			advance()
@@ -348,10 +349,8 @@ function statements.find(source: string): ({ Statement }, { Function }, { Branch
 			expect(")")
 		elseif is("{") then
 			tableConstructor()
-		elseif peek().kind == "string" then
-			advance()
 		else
-			fail("arguments")
+			advance() -- a string
 		end
 	end
 

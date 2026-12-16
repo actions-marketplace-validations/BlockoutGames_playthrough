@@ -27,11 +27,8 @@ export type Environment = {
 
 local function git(...: string): string?
 	local ok, result = pcall(process.exec, "git", { ... })
-	if ok and result.ok then
-		local text = string.match(result.stdout, "^%s*(.-)%s*$")
-		return if text and text ~= "" then text else nil
-	end
-	return nil
+	local text = if ok and result.ok then string.match(result.stdout, "^%s*(.-)%s*$") else nil
+	return if text and text ~= "" then text else nil
 end
 
 local function env(name: string): string?

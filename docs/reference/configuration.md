@@ -11,8 +11,8 @@ Playthrough reads its settings from three places, each above the one before:
 3. **Command-line flags**, such as `--workers 2` or `--report out`, for one run.
 
 `playthrough config` prints every setting as the project resolves it, and where each one came
-from. `playthrough init` writes a `playthrough.toml` with every setting at its default, commented
-out, under a line that says what it does. The VS Code extension checks the file as you type and
+from. `playthrough init` writes a `playthrough.toml` that sets nothing: add only what the project
+changes. The VS Code extension checks the file as you type and
 completes setting names.
 
 ## An example
@@ -118,6 +118,7 @@ Roblox Studio, for the integration and end-to-end levels.
 | `reuse` | `true` | Keep each worker's Studio open from one end-to-end spec file to the next (each file still gets a fresh test session). false: launch Studio for every file. Environment: `PLAYTHROUGH_STUDIO_REUSE`. |
 | `keepLogs` | `false` | Keep the Studio logs in .playthrough/work/ (as --keep). Environment: `PLAYTHROUGH_STUDIO_KEEP_LOGS`. |
 | `headed` | `false` | Show the windows of Studio and its test players (as --headed). false: on Windows they run on a desktop of their own, out of sight and never taking focus; macOS always shows them. Environment: `PLAYTHROUGH_STUDIO_HEADED`. |
+| `swap` | `[]` | Game files the integration and end-to-end test place builds from a test file instead, as "game file=test file": ["src/shared/Config/Features.luau=tests/studio/Features.luau"] turns systems on for the Studio levels only. A swapped file is left out of their coverage. A `.swap.luau` file in the integration or end-to-end folder does the same with no setting: `tests/integration/Config/Features.swap.luau` stands in for `src/Config/Features.luau`. Environment: `PLAYTHROUGH_STUDIO_SWAP`. |
 
 ### `[coverage]`
 
@@ -132,6 +133,7 @@ What --coverage measures and what it must reach.
 | `functions` | `0` | The run fails below this percentage of functions called. Environment: `PLAYTHROUGH_COVERAGE_FUNCTIONS`. |
 | `branches` | `0` | The run fails below this percentage of branch arms taken. Environment: `PLAYTHROUGH_COVERAGE_BRANCHES`. |
 | `perFile` | `0` | The run fails when any one file's lines are below this percentage. Environment: `PLAYTHROUGH_COVERAGE_PER_FILE`. |
+| `combine` | `false` | Hold the minimums to every level's coverage added together: a `playthrough test` that runs every level the project has checks them on the levels together, as `playthrough merge-reports` does on the reports it merges; a run of fewer levels does not. Environment: `PLAYTHROUGH_COVERAGE_COMBINE`. |
 | `expressions` | `true` | Count the arms of and, or and if-expressions as branches, beside if statements. Environment: `PLAYTHROUGH_COVERAGE_EXPRESSIONS`. |
 | `formats` | `["html", "lcov", "cobertura", "istanbul", "markdown"]` | What is written: html, each file with its source on the report's Coverage page (without it the page shows the totals only); lcov.info, cobertura.xml, coverage-summary.json and summary.md in the coverage folder. Environment: `PLAYTHROUGH_COVERAGE_FORMATS`. |
 | `folder` | not set | Where lcov.info and the other coverage files go. Default: coverage/ inside the report folder. Environment: `PLAYTHROUGH_COVERAGE_FOLDER`. |

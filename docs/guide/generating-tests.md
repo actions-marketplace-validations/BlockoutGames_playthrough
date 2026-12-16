@@ -1,10 +1,11 @@
 # Generating tests
 
-Playthrough writes the boilerplate of a unit spec from the module it tests, the way IntelliJ
-does for JUnit. It reads the module's source (nothing runs), finds the functions it exports and
-their types, finds which of them specs already test, and writes a test for each one that has
-none: the real call, arguments built from the types, edge cases, and checks that run. You then
-replace each TODO with the exact value you expect.
+Playthrough writes unit tests for a module by running it, the way EvoSuite does for Java and
+Pynguin for Python. It reads the module's source to find the functions it exports, their types
+and which of them specs already test, calls each untested one in a sandbox, and writes a test per
+call that expects exactly what the call did: the value it returned, the error it raised, what it
+changed. Every test it writes passes, so it pins down how the module behaves today; you review
+the expectations, and one that looks wrong is a bug in the module.
 
 ```sh
 playthrough inspect src/shared/Prices.luau     # what it exports, and what is tested
@@ -12,7 +13,9 @@ playthrough generate src/shared/Prices.luau    # write tests for what is not
 playthrough test --unit tests/unit/shared/Prices.spec.luau
 ```
 
-The same module, specs and settings always give the same file.
+`--static` writes the older skeleton instead: tests read from the source alone, with a TODO for
+each exact value ([below](#static-tests)). The same module, specs and settings always give the
+same file.
 
 ## What `inspect` reads
 
@@ -27,7 +30,8 @@ types: Ready, Log, Reply, Command, LogEntry, StepTiming, TestStatus, TraceEntry,
 specs: tests/cli/coverage/coverage.spec.luau, tests/cli/report/retries.spec.luau, tests/runtime/Shared/Trace.spec.luau
 ```
 
-The exports are the functions of the table the module returns (`return M` or `return { ... }`):
+The exports are the functions of the table the module returns (`return M`, `return { ... }`, or
+either in `table.freeze(...)`):
 
 | Written as                                     | Read as                                     |
 | ---------------------------------------------- | ------------------------------------------- |
@@ -61,8 +65,246 @@ The spec goes in the level's folder at the module's path, without `src` folders 
 folder is inside another level's, the file gets the level's suffix instead
 (`Prices.unit.luau`), which puts it in that level wherever it is.
 
-For each untested function there is one test named after what it does, and one per edge case
-of each parameter:
+Each untested function is called with arguments built from its parameter types
+([the table below](#arguments)): once with an example of each, then once per edge case of each
+parameter. A method is called on an object from the module's `new`. The first call becomes a
+test; an edge case becomes one when it does something else (another value, error or change).
+Each test is named after the call and what it did:
+
+```luau
+test("price(2) returns 20", function()
+	expect(Prices.price(2)).toBe(20)
+end)
+
+test('price(-1) errors with "level must be 0 or more"', function()
+	expect(function()
+		Prices.price(-1)
+	end).toThrow("level must be 0 or more")
+end)
+
+test('add({ "sword" }, "shield") changes items', function()
+	local items = { "sword" }
+	Inventory.add(items, "shield")
+	expect(items).toEqual({ "sword", "shield" })
+end)
+```
+
+| The call                          | The test expects                                                    |
+| --------------------------------- | ------------------------------------------------------------------- |
+| returned a value                  | that value: `toBe` for a number, string or boolean, `toEqual` for a table or a Roblox datatype, `toBeNil`, `toBeNan`; a function inside a table as `expect.any("function")` |
+| returned several values           | each of them (up to five)                                           |
+| raised an error                   | `toThrow` with its message, without the `file:line:` Luau puts in front |
+| changed an argument in place      | the argument afterwards                                             |
+| changed the object it was called on | the object afterwards                                            |
+| called a function of a mock it was given | the call, with `toHaveBeenCalledWith` (one argument a line when they are wide) |
+| called Lune's `fs`, `process`, `net` or `stdio` | the call, with `toHaveBeenCalledWith`; the spec mocks that library (`Playthrough.mock("@lune/fs")`), so the test never touches the machine |
+| returned nothing and changed nothing | that it runs without an error                                    |
+
+Two calls that would get the same name (`valid returns false`) are told apart by the first branch
+one took and the other did not, read from the source: `valid returns false when profile.score < 0`,
+or `unless ...` for an `else`.
+
+### How it looks for more
+
+The first calls only use the arguments above. From those it searches for calls that run code no
+kept call ran (it counts lines and branches as `--coverage` does), for up to 20 seconds:
+
+- **Changed arguments.** Each number, string and table of a kept call is changed one way at a
+  time: a number to `0`, one more or less, its negation, its double, and the numbers the module's
+  source holds and the ones either side, those it compares against first (with those it reads
+  from a module it requires by path: `Config.capacity` brings the `64` of `capacity = 64` there,
+  and `Config.items[id]` the keys of `items`); a string to `""`, a string each of the module's own `string.match`, `find`, `gsub`
+  and `gmatch` patterns matches and one beside it that it does not
+  (`"1111-11"` and `"1111-1"` for `"^(%d%d%d%d)%-%d%d$"`), the short strings the source holds
+  (punctuation first), and itself followed by one of them or by a character text formats turn on
+  (a space, a newline, a digit, a quote, ..., an `é`, a byte that is not UTF-8); a table loses
+  its last element, repeats its first, becomes a map of its first under `text`, drops a field or
+  changes one (the fields take turns, down to tables three levels deep), and an empty one
+  becomes a list or a map keyed by the source's words and table field names
+  (`{ tests = {} }`). A list or a string also takes each length the source compares with `#`
+  (`#guests >= SEATS`, with `local SEATS = 5`) and one either side; a long list of one value is
+  written as `table.create(50, 1)`.
+  Before those, each argument, or field of a table argument, is made equal to another of its
+  type, so a check such as `trade.from == userId` takes both ways.
+  The members take turns too, so one with many changes leaves room for the rest. A call at a
+  number the source holds that takes another branch than the call it came from is kept too, so
+  a test fails when a comparison moves (`>=` to `>`).
+- **Arguments it learns.** An argument with no type, or one it could only build as `{}`, is first
+  passed as a recording value that notes what the code does with it: the fields it reads, whether
+  it adds to them (a number), joins them to text (a string), calls them or loops over them. The
+  next call passes a value of that shape: `total(order)` that reads `order.price * order.count`
+  gets `{ count = 1, price = 1 }`. The call it builds is changed as a kept one is, so a field it
+  learned is tried equal to each other argument, and a field it could not type (built as `true`)
+  is tried as text and as a number (`type(message.id) == "string"`).
+- **Objects.** When a call returns a table of functions (an object built by a closure, or one
+  with a metatable), each of its functions is called, and called again after another of them;
+  the second call is kept when it gives something else, which shows what the first one changed:
+
+  ```luau
+  test('after add(1), counter().get() returns "1 so far"', function()
+  	local counter = Search.counter()
+  	counter.add(1)
+  	expect(counter.get()).toBe("1 so far")
+  end)
+  ```
+
+- **Values one function makes and another takes.** When a function returns a table of a type
+  another function's parameter has (`Timer.start(...): State`, `Timer.tick(state: State, ...)`),
+  the second is called with what the first returned, and the test checks what it changed. Each
+  function that returns the type is followed so, the one that returned it included (`add(cart)`
+  after `cart = add(...)`: state a call returns anew):
+
+  ```luau
+  test("tick(state, 1) returns true", function()
+  	local state = Timer.start(1)
+  	expect(Timer.tick(state, 1)).toBe(true)
+  	expect(state).toEqual({ done = true, left = 0 })
+  end)
+  ```
+
+- **Functions it finds as it runs.** A function the source does not show (one added to the
+  module at run time) is called too.
+
+Types the module takes from another one it requires by string are read from that module:
+`attempts.failed(result: Protocol.FileResult)` gets a whole `FileResult`.
+
+A table too long for one line is spread one field a line, as StyLua writes it; a value too big
+to write (or one that holds itself) is checked by its length or its type. Long strings are
+written as `string.rep(...)`.
+
+What is not written:
+
+- A call that crashed with a Luau error (`attempt to index nil`, `invalid argument`, ...) or
+  never finished (a loop that ran too long, or a wait past 2 seconds) is a **finding**: maybe a
+  bug, maybe an argument the generator could not build. `generate` lists them; `--json` has them
+  in `findings`.
+- A call whose result holds this machine's folders (it would pass only here), and a test that
+  fails when the spec is run as written (a value that changes from run to run, such as a clock)
+  are **left out**, with why (`dropped` in `--json`).
+
+Of the calls that ran, only the fewest that keep every line the others reach and every **mutant**
+they catch are written. A mutant is the module with one operator changed (`<` for `<=`, `-` for
+`+`, `and` for `or`, ...); a call catches it when, run against it, it does other than it did, so
+its test would fail.
+
+### What is left for you
+
+At the unit level, the module's unit specs (those that require it) run before the tests are
+written and again after, with them, and `generate` prints what they cover and what is left:
+
+```text
+lines 0% -> 91% (11/12), branches 0% -> 83% (5/6), mutation 0% -> 75% (3/4)
+left 1 (no test reaches these: write a test for each):
+  line 13 Grade.label: make `name == string.rep("ab", 3)` true; closest call: Grade.label("", 1)
+survivors 1 (no test fails when the code changes so: check what it does):
+  line 7: < -> <= in `elseif score < 0 then`
+```
+
+- **left**: each arm of a branch the tests reach but never take, with the condition that decides
+  it and the way it must go (an `else` is its last condition made false; `a and b` is `a` made
+  true or false), and the call the search made that came closest; and each function defined but
+  never called.
+- **survivors**: each mutant on a line the tests run that no test catches, with the change and
+  the line's code. Mutation counts up to 60 mutants, picked evenly through the file. One that
+  likely does just what the code did is marked `(likely equivalent: ...)`, so no test is chased
+  for it: `x * 1` made `x / 1`, `x + 0` made `x - 0`, `>` made `>=` in
+  `if value > best then best = value`, and `<` made `<=` in `table.sort`'s order function.
+
+These are where a test written by hand is worth the most, and the only tests left to write: write
+one for each in the same spec, run it, and generate again to see the lists empty. While the specs
+leave some of the module unrun, functions that have tests are searched too, and a call is kept
+only for a line or branch the specs miss or a mutant they let through; a module the specs cover
+whole gets no new tests, only the measure, so the second run is the check.
+`--json` has them as `before`, `after`, `left` and `survivors`.
+
+The spec is run as written before it is saved, twice; a test that fails either time is left out,
+so what is written passes. While exploring, Lune's `fs`, `process`, `net` and `stdio` are mocks:
+nothing the module does reaches the disk, other programs or the network.
+
+### Modules that need the engine
+
+A module whose code names `game`, `workspace`, `script`, `Instance`, `Enum`, `DateTime` or
+`plugin` runs on a [stage](backstage.md): each test makes a fresh `Playthrough.backstage()` and
+requires the module in it, so its services, instances and clock are the stage's.
+
+```luau
+local stage: any, Lamp: any
+test.beforeEach(function()
+	stage = Playthrough.backstage()
+	stage:stub("StudioTestService", "GetTestArgs", function() end)
+	Lamp = stage:require("src/server/Lamp.luau")
+end)
+
+test("build() returns a Part", function()
+	local result = Lamp.build()
+	expect(result.ClassName).toBe("Part")
+	expect(result:GetFullName()).toBe("Workspace.Lamp")
+end)
+
+test('later({ "text" }) changes log', function()
+	local log = { "text" }
+	Lamp.later(log)
+	stage:advance(3)
+	expect(log).toEqual({ "text", "done" })
+end)
+```
+
+- An engine method the stage has no stand-in for is stubbed to return nothing, in the setup, and
+  the calls run again.
+- An Instance a call returns is expected by its class and full name; one inside a table as
+  `expect.any("Instance")`.
+- What the stage printed or warned during a call is expected with `stage:output()`.
+- Waits, delays and threads a call started are run first (`stage:advance`, 30 seconds at most),
+  so the test checks what they changed.
+
+An existing spec is left alone for such a module: generate its tests into a new spec.
+
+A module that reads the clock or waits (`os.time`, `os.clock`, `task.delay`, `task.wait`, ...)
+gets [fake timers](../reference/api/spec.md) in each test, with `os.time` counting from 0; the
+delays a call started are run with `Playthrough.timers.advance` before the test checks what they
+changed. The calls that become tests are run again with the clock moved on, and a value that
+changes then reads the time: it is checked by its type (`expect.any("number")`), so the test
+passes whenever it runs.
+
+```luau
+test.beforeEach(function()
+	Playthrough.timers.useFake()
+	Playthrough.timers.setSystemTime(0)
+end)
+
+test('later({ "text" }) changes log', function()
+	local log = { "text" }
+	Cooldown.later(log)
+	Playthrough.timers.advance(2)
+	expect(log).toEqual({ "text", "done" })
+end)
+```
+
+### Arguments
+
+| Parameter type         | Argument                  | Edge cases                                       |
+| ---------------------- | ------------------------- | ------------------------------------------------ |
+| `number`               | `1`                       | `0`, `-1`, `math.huge`, `0 / 0` (NaN)            |
+| `string`               | `"text"`                  | `""`, `string.rep("a", 10000)`                   |
+| `boolean`              | `true`                    | `false`                                          |
+| `{ T }`, `{ [number]: V }` | `{ <a T> }`, `{ <a V> }`  | `{}`                                             |
+| `{ [string]: V }`      | `{ text = <a V> }`, under the key a string argument gets | `{}`                                             |
+| `{ [K]: V }`, other K  | `{}`                      |                                                  |
+| `any`, no type         | `{}`, learned as it runs  | `1`, `"text"`                                    |
+| a record or its alias  | its required fields       |                                                  |
+| a record with functions (an interface) | a mock, made above the call: `Playthrough.mock({ send = function() end, ... })`, each function returning an example of its result | |
+| `Vector3`, `Vector2`, `CFrame`, `Color3`, `UDim`, `UDim2` | a value | the zero or identity value          |
+| `Instance`             | `Instance.new("Folder")`  |                                                  |
+| a literal or a union   | its first member          | those of its first member                        |
+| a function type        | a function that returns a value of its result type |                         |
+| optional (`T?`)        | as `T`                    | and `nil`                                        |
+| anything else          | `{}` (`{} :: any`, with a TODO, in `--static`) |                                   |
+
+## Static tests
+
+`playthrough generate --static` reads the source and runs nothing. For each untested function
+there is one test named after what it does, and one per edge case of each parameter, with the
+arguments above and a TODO for the exact value:
 
 ```luau
 test("isRobloxMessage returns a boolean for a string", function()
@@ -70,27 +312,7 @@ test("isRobloxMessage returns a boolean for a string", function()
 	-- TODO: expect(result).toEqual(<the exact value>)
 	expect(typeof(result)).toBe("boolean")
 end)
-
-test("isRobloxMessage handles an empty string for message", function()
-	local result = Protocol.isRobloxMessage("")
-	-- TODO: expect the exact outcome; if an empty string should be refused, expect an error
-	expect(typeof(result)).toBe("boolean")
-end)
 ```
-
-| Parameter type         | Argument                  | Edge cases                                       |
-| ---------------------- | ------------------------- | ------------------------------------------------ |
-| `number`               | `1`                       | `0`, `-1`, `math.huge`, `0 / 0` (NaN)            |
-| `string`               | `"text"`                  | `""`, `string.rep("a", 10000)`                   |
-| `boolean`              | `true`                    | `false`                                          |
-| `{ T }`, `{ [K]: V }`  | `{ <a T> }`, `{}`         | `{}`                                             |
-| a record or its alias  | its required fields       |                                                  |
-| `Vector3`, `Vector2`, `CFrame`, `Color3`, `UDim`, `UDim2` | a value | the zero or identity value          |
-| `Instance`             | `Instance.new("Folder")`  |                                                  |
-| a literal or a union   | its first member          |                                                  |
-| a function type        | a function that returns a value of its result type |                         |
-| optional (`T?`)        | as `T`                    | and `nil`                                        |
-| anything else          | `{} :: any`, with a TODO  |                                                  |
 
 What a test checks follows the return type: `typeof(result)` for a type whose `typeof` is
 known, `result == nil or typeof(result) == ...` for an optional one, `toBeDefined()` for any
@@ -117,15 +339,17 @@ with a message saying why. Run it again and it adds nothing.
 | --------------------- | ---------------------------------------------------------------------- |
 | `--level unit`        | The unit folder (the default); `integration` for the integration one.  |
 | `--member <name>`     | Only that function's tests.                                            |
+| `--static`            | Read the source only, run nothing: tests with a TODO for each exact value. |
 | `--dry-run`           | Print the file it would write; write nothing.                          |
-| `--json`              | Print `{ file, exists, written, alias, specs, tests: [{ name, member, kind, code, snippet }], text, problem }`. `text` is the whole file; `snippet` is the test as a VS Code snippet, each argument a tab stop. |
+| `--json`              | Print `{ file, exists, written, alias, specs, tests: [{ name, member, kind, code, snippet }], text, problem, findings, dropped, before, after, left, survivors }`. `text` is the whole file; `snippet` is the test as a VS Code snippet (with `--static`, each argument a tab stop); `findings` and `dropped` are the calls not written, and why; `before` and `after` are `{ lines, linesTotal, branches, branchesTotal, killed, mutants }`; `left` is `{ line, member, condition, way, closest }` per branch arm no test takes (`{ line, member }` per function never called); `survivors` is `{ line, change, code, likely }` per mutant no test catches (`likely`, when set, says why it is likely equivalent). |
 
 ## In VS Code
 
-The [extension](../tools/vscode.md#generating-tests) does the same from the editor: **Ctrl+Shift+T**
+The [extension](../tools/vscode.md#generating-tests) does the same from the editor: **Go to Test or Create Test**
 goes between a module and its specs and offers to create one, a CodeLens over each function
 shows its tests or generates them, and typing `test` in a spec offers a whole test for each
-function of the module it requires that has none.
+function of the module it requires that has none. What is left shows on its line of the module,
+with a quick fix that adds a test for it to the spec.
 
 ## End-to-end specs
 
@@ -159,8 +383,8 @@ Every locator, remote and test comes from the last survey: survey again after th
 
 ## Limits
 
-- A module that returns a function, a metatable call or a value built at run time has no
-  members to read.
+- A module that returns a metatable call or a value built at run time has no members to read
+  (one that returns a function is called as itself).
 - Generic types (`<T>`) and `typeof(...)` are not followed; their arguments get a TODO.
 - The editor follows requires by path from a spec back to its module, not
   `require(script.Parent.X)`.

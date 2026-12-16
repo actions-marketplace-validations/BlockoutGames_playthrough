@@ -63,6 +63,32 @@ return Playthrough.spec(function()
 			expect(function()
 				lexer.tokenize('local a = "oops')
 			end).toThrow("unfinished string")
+			expect(function()
+				lexer.tokenize('local a = "no\nnewlines"')
+			end).toThrow("unfinished string")
+			expect(function()
+				lexer.tokenize("local a = [[ open")
+			end).toThrow("unfinished long string or comment")
+			expect(function()
+				lexer.tokenize("local a = `open")
+			end).toThrow("unfinished interpolated string")
+			expect(function()
+				lexer.tokenize("local a = `{open")
+			end).toThrow("unfinished interpolation")
+		end)
+
+		test("an interpolation holds escapes, long strings, comments and braces of its own", function()
+			local source = [==[x = `a\` {[[}]]} {f() --[[}]]} {g() -- }
+} {{1}[1]} {"\\"}`]==]
+			local tokens = lexer.tokenize(source)
+			expect(tokens[3].kind).toBe("string")
+			expect(tokens[3].value).toBe(string.sub(source, 5))
+		end)
+
+		test("a shebang line is skipped, and the lines still count from it", function()
+			local tokens = lexer.tokenize("#!/usr/bin/env lune\nlocal a = 1")
+			expect(tokens[1].value).toBe("local")
+			expect(tokens[1].line).toBe(2)
 		end)
 	end)
 
@@ -115,9 +141,79 @@ return Playthrough.spec(function()
 				statements.find("local a = 1\nlocal = 2")
 			end).toThrow("line 2: expected a name")
 		end)
+
+		test("loops, blocks, multiple targets, table keys and empty statements", function()
+			local hits, lines = run(table.concat({
+				"local n, t = 0, {}", -- 1
+				"while n < 2 do", -- 2
+				"\tn += 1", -- 3
+				"end", -- 4
+				"do", -- 5
+				"\tlocal k = 'x';", -- 6
+				"\tt = { [k] = n, y = 1; 2 }", -- 7
+				"end", -- 8
+				"repeat", -- 9
+				"\tn -= 1", -- 10
+				"until n == 0", -- 11
+				"local a, b", -- 12
+				"a, b = t.x, #t", -- 13
+				"local f = @native function() return a end", -- 14
+				"print(f{1})", -- 15
+			}, "\n"))
+			expect(lines).toEqual({ 1, 2, 3, 5, 6, 7, 9, 10, 12, 13, 14, 15 })
+			expect({ hits[3], hits[10], hits[13] }).toEqual({ 2, 2, 1 })
+		end)
+
+		test("types are stepped over in every form", function()
+			local source = table.concat({
+				"local f: <T>(T) -> T = nil", -- 1
+				"local function g(...: number): ...string end", -- 2
+				"local u: | 'a' | 'b' = 'a'", -- 3
+				"local t: typeof(u) = u", -- 4
+				"local m: Module.Type<string, { a: { b: number } }>? = nil", -- 5
+				"local function h<T...>(...: T...): T... return ... end", -- 6
+				"local s: & Shape & Named = nil :: any", -- 7
+				"local nothing: nil, yes: true, no: false, text: 'a' = nil, true, false, 'a'", -- 8
+				"@[deprecated] local function old() end", -- 9
+			}, "\n")
+			expect(linesOf(source)).toEqual({ 1, 2, 3, 4, 5, 6, 6, 7, 8, 9 })
+		end)
+
+		test("a syntax error says what was expected", function()
+			local function problem(source: string): string
+				local ok, message = pcall(statements.find :: any, source)
+				expect(ok).toBe(false)
+				return tostring(message)
+			end
+			expect(problem("while true end")).toBe('line 1: expected "do", found "end"')
+			expect(problem("type T = { a: number")).toBe('line 1: expected "}", found the end of the file')
+			expect(problem("local function f(a b) end")).toBe('line 1: expected "," or ")", found "b"')
+			expect(problem("local t = { 1 2 }")).toBe('line 1: expected "," or "}", found "2"')
+			expect(problem("local x: = 1")).toBe('line 1: expected a type, found "="')
+			expect(problem(") = 1")).toBe('line 1: expected a statement, found ")"')
+			expect(problem("x = 1 end")).toBe('line 1: expected the end of the file, found "end"')
+		end)
 	end)
 
 	describe("instrument", function()
+		test("an ignore comment leaves its line, the next line or a block out of the lines", function()
+			local _, lines = run(table.concat({
+				"local x = 1", -- 1
+				"if x > 5 then", -- 2
+				"\tx = 0 -- playthrough: ignore -- never above 5", -- 3
+				"end", -- 4
+				"-- playthrough: ignore -- the guard below never trips", -- 5
+				"", -- 6
+				"x += 1", -- 7
+				"-- playthrough: ignore start", -- 8
+				"x += 2", -- 9
+				"x += 3", -- 10
+				"-- playthrough: ignore end", -- 11
+				"return x", -- 12
+			}, "\n"))
+			expect(lines).toEqual({ 1, 2, 12 })
+		end)
+
 		test("counts each line as often as it runs, and keeps every line number", function()
 			local hits, lines = run(table.concat({
 				"local total = 0", -- 1
@@ -225,6 +321,18 @@ return Playthrough.spec(function()
 			local result, problem = instrument.safe("local = 1", "bad.luau", luau.compile)
 			expect(result.source).toBe("local = 1")
 			expect(problem).toContain("line 1")
+			-- Read, but refused by the compiler.
+			local compiled, reason = instrument.safe("break", "loose.luau", luau.compile)
+			expect(compiled.source).toBe("break")
+			expect(reason).toContain("break")
+		end)
+
+		test("expressions = false counts the arms of if statements only", function()
+			local source = "local a = b and c\nif a then a = 1 end"
+			expect(#instrument.apply(source, "f.luau").branches).toBe(4)
+			local branches = instrument.apply(source, "f.luau", "local", false).branches
+			expect(#branches).toBe(2)
+			expect(branches[1].line).toBe(2)
 		end)
 	end)
 
@@ -241,6 +349,22 @@ return Playthrough.spec(function()
 			expect(result.covered).toBe(2)
 			expect(result.files[1].missed).toEqual({ 2, 3, 9 })
 			expect(result.files[2].percent).toBe(0)
+		end)
+
+		test("the summary lists at most 25 files below 100%, and the table cuts long missed ranges", function()
+			local lines, hits = {}, {}
+			for index = 1, 27 do
+				lines[string.format("src/F%02d.luau", index)] = { 1, 2 }
+			end
+			local long, even = {}, {}
+			for line = 1, 80 do
+				table.insert(long, line)
+				even[line] = if line % 2 == 0 then 1 else nil
+			end
+			lines["src/Long.luau"], hits["src/Long.luau"] = long, even
+			local result = summary.build(lines, hits)
+			expect(summary.markdown(result)).toContain("| … 3 more | | |")
+			expect(summary.table(result)).toMatch("1, 3, 5, [%d, ]+%.%.%.")
 		end)
 
 		test("missed lines read as ranges over statement lines", function()

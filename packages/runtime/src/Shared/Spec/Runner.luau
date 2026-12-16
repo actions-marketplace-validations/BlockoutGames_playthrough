@@ -2,12 +2,13 @@
 -- Runs the tests a spec collected: picks which run (only, skip, grep), runs each describe
 -- block's beforeAll and afterAll around its tests, the test's fixtures, beforeEach and the test
 -- inside one timeout, then afterEach and the fixtures' teardown, and records a result per test.
--- Fake timers go back to real time after each test. The same scheduler runs end-to-end specs on
+-- Fake timers go back to real time after each test, and mocks to what they were before it. The same scheduler runs end-to-end specs on
 -- the Studio server and unit specs in Lune; what differs (threads, frames, the clock) is injected.
 -- Pure.
 
 local Expect = require("../Assertions/Expect")
 local Fixtures = require("./Fixtures")
+local Mock = require("../Doubles/Mock")
 local Protocol = require("../Protocol")
 local Snapshots = require("../Assertions/Snapshots")
 local Spec = require("./Spec")
@@ -50,28 +51,33 @@ function Runner.protect(fn: () -> ()): (boolean, Caught?)
 	return ok, caught
 end
 
--- A failure's message and the screen it carries; a Lua error keeps its traceback.
-function Runner.describe(caught: Caught): (string, string?)
+-- A failure's message and the screen it carries; a Lua error keeps its traceback, down to the
+-- spec's own frames (`chunkName`): the runner's frames below them say nothing about the failure.
+function Runner.describe(caught: Caught, chunkName: string?): (string, string?)
 	local problem = caught.problem
 	if Expect.isFailure(problem) then
 		return problem.message, problem.snapshot
 	end
-	if caught.trace == "" then
-		return tostring(problem), nil
-	end
-	return `{tostring(problem)}\n{caught.trace}`, nil
-end
-
--- The first line of `chunkName` in a traceback: the spec line a failure came from.
-function Runner.lineIn(trace: string, chunkName: string): number?
-	local escaped = string.gsub(chunkName, "%p", "%%%0")
-	for line in string.gmatch(trace, "[^\n]+") do
-		local found = string.match(line, `{escaped}:(%d+)`)
-		if found then
-			return tonumber(found)
+	local trace = caught.trace
+	local lines = string.split(trace, "\n")
+	for index = #lines, 1, -1 do
+		if chunkName and string.find(lines[index], chunkName, 1, true) then
+			trace = table.concat(lines, "\n", 1, index)
+			break
 		end
 	end
-	return nil
+	return `{tostring(problem)}\n{trace}`, nil
+end
+
+-- The last line of `chunkName` in a traceback: the line in the test's own body a failure came
+-- from (a helper in the spec that failed is above it).
+function Runner.lineIn(trace: string, chunkName: string): number?
+	local escaped = string.gsub(chunkName, "%p", "%%%0")
+	local last = nil
+	for line in string.gmatch(trace, "[^\n]+") do
+		last = string.match(line, `{escaped}:(%d+)`) or last
+	end
+	return tonumber(last)
 end
 
 -- Runs fn on its own thread for at most `timeout` seconds.
@@ -228,6 +234,7 @@ function Runner.run(collected: Spec.Collected, options: Options): ({ Protocol.Te
 		-- Each test gets its own list; the outer one comes back after (a runner can run in a test).
 		local outerSoft = Expect.softFailures
 		Expect.softFailures = {}
+		local outerMocks = Mock.startTest()
 		local ok, caught = Runner.withTimeout(scheduler, function()
 			if fixtures then
 				fixtures.setUp()
@@ -255,6 +262,10 @@ function Runner.run(collected: Spec.Collected, options: Options): ({ Protocol.Te
 				ok, caught = tornDown, tornCaught
 			end
 		end
+		local unused = Mock.endTest(outerMocks)
+		if ok and unused then
+			ok, caught = false, { problem = { playthroughFailure = true, message = unused }, trace = "" }
+		end
 		Timers.useReal()
 		result.seconds = scheduler.clock() - started
 		local soft = Expect.softFailures
@@ -269,7 +280,7 @@ function Runner.run(collected: Spec.Collected, options: Options): ({ Protocol.Te
 		end
 		if not ok and caught then
 			result.status = "failed"
-			result.error, result.snapshot = Runner.describe(caught)
+			result.error, result.snapshot = Runner.describe(caught, options.chunkName)
 			result.line = if options.chunkName then Runner.lineIn(caught.trace, options.chunkName) else nil
 			if softText then
 				result.error = `{softText}\n{result.error}`

@@ -67,11 +67,7 @@ function App.new(host: any, parent: Instance): App
 	end
 
 	-- Lists every spec's tests in the panel (loading the specs in the edit place, no session).
-	local function refreshList()
-		local current = connection
-		if not current then
-			return
-		end
+	local function refreshList(current: Connection.Connection)
 		local ok, listings = pcall(function()
 			return Run.list(current.harness(), specs)
 		end)
@@ -135,6 +131,9 @@ function App.new(host: any, parent: Instance): App
 		while watching do
 			current = connection
 			if not current then
+				-- a failed Connect dropped it: say watch is off, as it is
+				watching = false
+				panel.setToggles(watching, tracing)
 				break
 			end
 			local ok, changes = pcall(current.changes, version)
@@ -158,7 +157,7 @@ function App.new(host: any, parent: Instance): App
 					specs = found
 				end
 			end
-			refreshList()
+			refreshList(current)
 			local chosen = if plan.codeChanged then specs else plan.touched
 			if #chosen > 0 and not busy then
 				task.wait(1) -- give Rojo a moment to sync the change into the place
@@ -175,11 +174,11 @@ function App.new(host: any, parent: Instance): App
 				local info = candidate.info()
 				specs = candidate.specs()
 				connection = candidate
-				refreshList()
 				panel.setStatus(
 					`Connected to playthrough {info.version}: {Format.plural(#specs, "spec file")}.`,
 					"good"
 				)
+				refreshList(candidate) -- after the status, so a listing that fails says so
 			end)
 			if not ok then
 				connection = nil
@@ -303,7 +302,7 @@ function App.new(host: any, parent: Instance): App
 			local listed, found = pcall(current.specs)
 			if listed then
 				specs = found
-				refreshList()
+				refreshList(current)
 			end
 			panel.setStatus(`Saved {file}. It runs with the other end-to-end specs.`, "good")
 		end,

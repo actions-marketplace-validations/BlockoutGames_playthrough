@@ -48,10 +48,6 @@ local palette = read()
 -- Weak keys: a destroyed instance drops out once nothing else holds it.
 local painted: { [Instance]: { [string]: Role } } = setmetatable({}, { __mode = "k" }) :: any
 
-function Theme.color(role: Role): Color3
-	return palette[role]
-end
-
 -- Sets `property` to the role's colour now and after every theme change.
 function Theme.paint(instance: Instance, property: string, role: Role)
 	local roles = painted[instance]

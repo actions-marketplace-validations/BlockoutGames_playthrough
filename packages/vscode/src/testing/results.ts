@@ -57,3 +57,12 @@ export function mapResults(results: unknown): Results {
 	}
 	return { tests, fileErrors };
 }
+
+/**
+ * Why a run that wrote no results file failed, or undefined when it did not: with exit code 0 the
+ * CLI ran nothing on purpose and said why, as `--last-failed` does for a level where nothing failed.
+ */
+export function missingResults(code: number | null, stderr: string): string | undefined {
+	if (code === 0) return undefined;
+	return stderr.trim() || `playthrough exited with code ${code} and wrote no results`;
+}

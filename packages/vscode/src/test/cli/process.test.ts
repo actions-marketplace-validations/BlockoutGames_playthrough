@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { start, resolveCommand, capture } from "../../cli/process";
+import { start, resolveCommand, capture, STOP_GRACE_MS } from "../../cli/process";
 
 const options = { cwd: __dirname, env: process.env };
 
@@ -21,14 +21,22 @@ test("a missing command says how to install it", async () => {
 	await assert.rejects(start(["playthrough-not-installed-anywhere"], options).done, /Rokit/);
 });
 
-test("kill stops the process and the one it started", async () => {
-	// The grandchild holds the output pipes open, so done only settles once it is gone too.
-	const script = "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit' }); setTimeout(() => {}, 60000)";
+test("kill closes the input of a run, which ends itself, as playthrough does", async () => {
+	const script =
+		"if (process.env.PLAYTHROUGH_STOP_ON_EOF !== '1') process.exit(1); process.stdin.on('end', () => process.exit(130)); process.stdin.resume()";
 	const child = start([process.execPath, "-e", script], options);
 	setTimeout(child.kill, 300);
 	const started = Date.now();
-	await child.done;
-	assert.ok(Date.now() - started < 10000);
+	assert.equal((await child.done).code, 130);
+	assert.ok(Date.now() - started < STOP_GRACE_MS);
+});
+
+test("kill ends a run that ignores its closed input after the grace period", async () => {
+	const child = start([process.execPath, "-e", "setTimeout(() => {}, 60000)"], options);
+	setTimeout(child.kill, 300);
+	const started = Date.now();
+	assert.equal((await child.done).code, null);
+	assert.ok(Date.now() - started >= STOP_GRACE_MS);
 });
 
 test("resolveCommand finds a bare name on PATH, never in the working folder", () => {

@@ -100,6 +100,40 @@ jobs:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
+  # The release's Windows executable, built and stamped as release.yml's windows-exe job does, so the
+  # stamp is proven before a release depends on it, and the CLI starts on Windows.
+  windows-exe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install the pinned tools
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.2.0 -R rojo-rbx/rokit -p 'rokit-1.2.0-windows-x86_64.zip' -O "$env:RUNNER_TEMP\rokit.zip"
+          Expand-Archive "$env:RUNNER_TEMP\rokit.zip" "$env:RUNNER_TEMP\rokit"
+          & "$env:RUNNER_TEMP\rokit\rokit.exe" self-install
+          $bin = "$HOME\.rokit\bin"
+          Add-Content $env:GITHUB_PATH $bin
+          & "$bin\rokit.exe" authenticate github --token "$env:GITHUB_TOKEN" --skip-verify
+          & "$bin\rokit.exe" install --no-trust-check
+          & "$bin\lune.exe" setup
+      - name: Build and stamp the Windows executable
+        shell: pwsh
+        run: |
+          $version = (Get-Content version.txt).Trim()
+          lune run bundle -- --target windows-x86_64
+          ./.github/scripts/windows-exe.ps1 -Exe build/playthrough-windows-x86_64.exe -Version $version -Icons docs/assets/icon-64.png,docs/assets/icon-128.png
+          $found = & build/playthrough-windows-x86_64.exe --version
+          if ($found -ne "playthrough $version") { throw "the stamped executable says '$found', not 'playthrough $version'" }
+          $info = (Get-Item build/playthrough-windows-x86_64.exe).VersionInfo
+          if ($info.ProductName -ne "Playthrough" -or $info.FileVersion -ne $version) { throw "the version resource is missing" }
+
   vscode:
     runs-on: ubuntu-latest
     timeout-minutes: 10

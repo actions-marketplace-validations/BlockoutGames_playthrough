@@ -26,6 +26,7 @@ rokit install        # Lune, Rojo, StyLua, Selene, luau-lsp and actionlint, pinn
 lune run check       # format, lint, strict types, unit specs: what CI runs
 lune run selftest    # builds the executable and runs fixtures/demo in Studio
 lune run plugincheck # runs three specs through the Studio plugin's modules and playthrough serve
+lune run genbench    # scores playthrough generate: pass rate, coverage, mutation score vs the specs
 ```
 
 `lune run bundle` builds `build/playthrough(.exe)` on its own, and
@@ -43,6 +44,7 @@ bundle; `lune run check` fails while the bundle is older than the app's source.
 ```text
 packages/runtime/  The runtime: spec, describe, test, expect, locators, the harnesses
 packages/cli/      The playthrough command (a Lune program, bundled into one executable)
+packages/backstage/ Backstage, the small Roblox engine unit specs run on; needs nothing else here
 packages/plugin/   The Studio plugin: a panel that runs specs through `playthrough serve`
 packages/report-app/ The HTML report's app (TypeScript, Preact, Tailwind), built into the CLI
 packages/skill/    The agent skill, built into the executable for `init` (docs/tools/ai.md)

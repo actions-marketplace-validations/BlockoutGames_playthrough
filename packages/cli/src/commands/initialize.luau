@@ -1,22 +1,18 @@
 --!strict
--- playthrough init: a playthrough.toml with every setting at its default, an example spec for
--- each level (tests/unit, tests/integration, tests/e2e), a minimal Rojo project when the folder has
--- none, the runtime at the `runtime` path when nothing is there (so specs' requires and editor
+-- playthrough init: a playthrough.toml that sets nothing, an example spec for each level
+-- (tests/unit, tests/integration, tests/e2e), a minimal Rojo project when the folder has none, the runtime at the `runtime` path when nothing is there (so specs' requires and editor
 -- types work without Wally), .playthrough/ (the report and Playthrough's working files) in
--- .gitignore, and the agent skill in the project's skill folders.
+-- .gitignore, and what AI agents need (util/agents: the skill, MCP configs, instructions).
 -- Leaves any file that exists as it is; only a runtime copy init wrote itself is brought up to date.
 
 local fs = require("@lune/fs")
+local agents = require("../util/agents")
 local args = require("../util/args")
 local config = require("../config/config")
 local options = require("../config/options")
 local embedded = require("../embedded")
 local paths = require("../util/paths")
 local vendored = require("../util/vendored")
-
--- Where agents look for skills: the Agent Skills folder (Codex, Gemini CLI, Copilot, Cursor) and
--- Claude Code's.
-local SKILL_FOLDERS = { ".agents/skills", ".claude/skills" }
 
 -- One per level, each passing in a fresh project. RUNTIME becomes the require path to the runtime.
 local EXAMPLES = {
@@ -153,10 +149,14 @@ end
 
 return {
 	name = "init",
-	usage = "init [--runtime]",
-	summary = "Add playthrough.toml, a spec per level and the runtime; --runtime: only the runtime",
-	options = { "runtime" },
+	usage = "init [--runtime|--agents]",
+	summary = "Add playthrough.toml, a spec per level, the runtime and the AI agent setup",
+	options = { "runtime", "agents", "no-agents" },
 	run = function(parsed: args.Parsed): number
+		if parsed.flags.agents then
+			agents.install(embedded.skill, embedded.version)
+			return 0
+		end
 		if parsed.flags.runtime then
 			-- Only the runtime, for a project that has the rest: editor types after a fresh clone.
 			local loaded, settings = pcall(config.load)
@@ -212,27 +212,8 @@ return {
 				end
 			end
 		end
-		-- The agent skill goes where the project already keeps skills; no folder is made for it.
-		local installed = false
-		for _, folder in SKILL_FOLDERS do
-			if fs.isDir(folder) then
-				installed = true
-				local target = `{folder}/playthrough/SKILL.md`
-				if fs.isFile(target) then
-					print(`{target} already exists; left as it is`)
-				elseif embedded.skill == nil then
-					print(`{target} not written: this development build has no skill built in`)
-				else
-					fs.writeDir(`{folder}/playthrough`)
-					fs.writeFile(target, embedded.skill)
-					print(`wrote {target}`)
-				end
-			end
-		end
-		if not installed then
-			print(
-				"AI agents: copy packages/skill/SKILL.md from the Playthrough repository into your agent's skills folder (docs/tools/ai.md)"
-			)
+		if not parsed.flags["no-agents"] then
+			agents.install(embedded.skill, embedded.version)
 		end
 		print("next: playthrough doctor, then playthrough test")
 		return 0

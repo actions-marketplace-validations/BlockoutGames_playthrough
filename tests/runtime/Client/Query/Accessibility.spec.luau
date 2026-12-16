@@ -26,6 +26,15 @@ return Playthrough.spec(function()
 		expect(Accessibility.check(screen)).toEqual({})
 	end)
 
+	test("what is inside an instance that is not GUI, such as a Configuration, is not checked", function()
+		local hidden = gui(
+			"Configuration",
+			{ Name = "Settings" },
+			{ gui("TextLabel", { Name = "Hint", Text = "x", TextColor3 = WHITE }) }
+		)
+		expect(Accessibility.check(shop({ hidden }))).toEqual({})
+	end)
+
 	test("low contrast names the element, the ratio and the colours", function()
 		local screen = shop({ gui("TextLabel", { Name = "Hint", Text = "Tap to buy", TextColor3 = grey(170) }) })
 		expect(Accessibility.check(screen)).toEqual({

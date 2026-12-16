@@ -10,6 +10,8 @@ specs = "tests"
 # On for every run, so the repo's report always shows coverage; --no-coverage skips it once.
 enabled = true
 include = ["packages"]
+# Every line of every file: a line no spec reaches fails the run.
+perFile = 100
 
 [ci]
 # Playthrough's own specs test .only and FOCUS, so their text has them on purpose.

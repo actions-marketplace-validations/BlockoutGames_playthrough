@@ -1,0 +1,18 @@
+{
+  "name": "backstage-fixture",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "Server": { "$path": "src/server" }
+    },
+    "Workspace": {
+      "$properties": { "SignalBehavior": "Immediate", "PhysicsSteppingMethod": "Adaptive", "Gravity": 100 }
+    },
+    "Lighting": {
+      "$properties": { "Ambient": [0.5, 0.25, 1] }
+    }
+  }
+}

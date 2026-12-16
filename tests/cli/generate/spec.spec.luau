@@ -1,4 +1,5 @@
 --!strict
+local fs = require("@lune/fs")
 local Playthrough = require("../../../packages/runtime/src")
 local inspect = require("../../../packages/cli/src/generate/inspect")
 local spec = require("../../../packages/cli/src/generate/spec")
@@ -34,6 +35,56 @@ local function report(): inspect.Report
 	}
 end
 
+local STORE = [[
+local Store = {}
+Store.__index = Store
+function Store.new(name: string): Store
+	return setmetatable({}, Store) :: any
+end
+function Store:count(): number?
+	return nil
+end
+function Store.find(id: Thing): Thing
+	return id
+end
+function Store.pair(): (number, string)
+	return 1, ""
+end
+function Store.rest(): ...number
+	return 1
+end
+function Store.clear(): ()
+end
+function Store.each(callback: () -> number, test: () -> string, maybe: Thing?)
+end
+function Store.raw(value, ...: number)
+end
+function Store.place(a: Vector3, b: Vector3, c: Vector3, d: Vector3, e: Vector3, f: Vector3)
+end
+function Store.load(settings: { firstSetting: Owner, secondSetting: Owner, thirdSetting: Owner, fourthSetting: Owner })
+end
+function Store.aMemberWhoseNameIsSoLongThatItsTodoLineRunsPastTheColumnLimitThatStyLuaKeeps(): Thing?
+	return nil
+end
+return Store
+]]
+
+local function store(): inspect.Report
+	local members, types = inspect.source(STORE)
+	return { version = 1, module = "src/Store.luau", name = "Store", members = members, types = types, specs = {} }
+end
+
+-- The main test of each member, by member name.
+local function mains(tests: { spec.Test }): { [string]: spec.Test }
+	local out = {}
+	for _, generated in tests do
+		if generated.kind == "main" then
+			out[generated.member] = generated
+		end
+	end
+	return out
+end
+
 local function names(tests: { spec.Test }): { string }
 	local out = {}
 	for _, generated in tests do
@@ -57,6 +108,19 @@ return Playthrough.spec(function()
 			expect(values.example("Owner", aliases)).toBeNil()
 		end)
 
+		test("builds a record of functions as a mock, each returning an example of its result", function()
+			local aliases =
+				{ Sender = "{ send: (self: any, text: string) -> boolean, log: (any) -> any, id: number, }" }
+			expect(values.interface("Sender", aliases, "sender")).toEqual({
+				"local sender = Playthrough.mock({ send = function() end, log = function() end, id = 1 })",
+				"Playthrough.mocked(sender.send).mockReturnValue(true)",
+			})
+			expect(values.interface("{ id: number }", aliases, "x")).toBeNil() -- no functions
+			expect(values.interface("{ [string]: () -> () }", aliases, "x")).toBeNil()
+			expect(values.interface("{ run: () -> (), owner: Owner }", aliases, "x")).toBeNil()
+			expect(values.interface("number", aliases, "x")).toBeNil()
+		end)
+
 		test("knows optional types and what typeof gives", function()
 			expect((select(2, values.optional("number?")))).toBe(true)
 			expect((select(2, values.optional("(string | nil)")))).toBe(true)
@@ -65,6 +129,23 @@ return Playthrough.spec(function()
 			expect(values.kind('"a" | "b"', {})).toBe("string")
 			expect(values.kind("{ [string]: number }", {})).toBe("table")
 			expect(values.kind("number | string", {})).toBeNil()
+		end)
+
+		test("builds no example for what it cannot build, and knows a type's kind in more spellings", function()
+			local aliases = { Node = "{ next: Node }", Ping = "Pong", Pong = "Ping" }
+			expect(values.example("{ }", aliases)).toBe("{}")
+			expect(values.example("{ [string]: number }", aliases)).toBe("{ text = 1 }")
+			expect(values.example("{ [number]: string }", aliases)).toBe('{ "text" }')
+			expect(values.example("{ [Enum.KeyCode]: number }", aliases)).toBe("{}")
+			expect(values.example("{ [string]: () -> number }", aliases)).toBe("{}")
+			expect(values.example("{ name: string, 2: number }", aliases)).toBeNil()
+			expect(values.example("{ owner: Owner }", aliases)).toBeNil()
+			expect(values.example("Node", aliases)).toBeNil()
+			expect(values.example("any", aliases)).toBe("{}")
+			expect(values.example("Owner | Thing", aliases)).toBeNil()
+			expect(values.kind("Ping", aliases)).toBeNil()
+			expect(values.kind("true", aliases)).toBe("boolean")
+			expect(values.kind("() -> ()", aliases)).toBe("function")
 		end)
 
 		test("edge cases per type", function()
@@ -80,6 +161,8 @@ return Playthrough.spec(function()
 			expect(labels("boolean")).toEqual({ "false" })
 			expect(labels("{ number }")).toEqual({ "an empty table" })
 			expect(labels("CFrame")).toEqual({ "the identity CFrame" })
+			expect(labels("any")).toEqual({ "a number", "text" })
+			expect(labels("string | BigNum")).toEqual({ "an empty string", "a long string" })
 		end)
 	end)
 
@@ -114,6 +197,78 @@ return Playthrough.spec(function()
 				expect(all[#all].code).toContain("\t\tMathUtil.log()") -- a trailing nil is left out
 			end
 		)
+		test("each kind of member gets the call and check that fits it", function()
+			local all = spec.tests(store(), "Store")
+			local main = mains(all)
+			expect(main.new.name).toBe("new creates a Store from a string")
+			expect(main.count.code).toContain('\tlocal store = Store.new("text")\n\tlocal result = store:count()')
+			expect(main.count.code).toContain('expect(result == nil or typeof(result) == "number").toBe(true)')
+			expect(main.find.name).toBe("find returns a Thing for a Thing")
+			expect(main.find.code).toContain("-- TODO: pass a real Thing for id")
+			expect(main.find.code).toContain("Store.find({} :: any)")
+			expect(main.find.code).toContain("expect(result).toBeDefined()")
+			expect(main.pair.name).toBe("pair returns a number")
+			expect(main.rest.name).toBe("rest returns a value")
+			expect(main.clear.name).toBe("clear runs")
+			expect(main.each.code).toContain("local function callback()\n\t\treturn 1\n\tend")
+			expect(main.each.code).toContain("local function testFunction()")
+			expect(main.each.code).toContain("Store.each(callback, testFunction)")
+			expect(main.raw.name).toBe("raw runs with a value and a number")
+			local rawEdges = 0
+			for _, generated in all do
+				if generated.member == "raw" and generated.kind == "edge" then
+					rawEdges += 1
+				end
+			end
+			expect(rawEdges).toBe(0) -- an untyped value and ... have no edge cases
+		end)
+
+		test("a call too wide for one line puts each argument on its own, other lines stay whole", function()
+			local main = mains(spec.tests(store(), "Store"))
+			expect(main.place.code).toContain("\t\tStore.place(\n\t\t\tVector3.new(1, 2, 3),\n")
+			expect(main.load.code).toContain(
+				"\t-- TODO: pass a real { firstSetting: Owner, secondSetting: Owner, thirdSetting: Owner, fourthSetting: Owner } for settings\n"
+			)
+			local long = main.aMemberWhoseNameIsSoLongThatItsTodoLineRunsPastTheColumnLimitThatStyLuaKeeps
+			expect(long.code).toContain(
+				"\t-- TODO: expect(Store.aMemberWhoseNameIsSoLongThatItsTodoLineRunsPastTheColumnLimitThatStyLuaKeeps(...)).toEqual(<the exact value>)\n"
+			)
+		end)
+
+		test("a module's local name is a safe Luau name", function()
+			local named = report()
+			named.name = "3d-Math"
+			expect(spec.alias(named)).toBe("Module3dMath")
+			named.name = "test"
+			expect(spec.alias(named)).toBe("testModule")
+		end)
+	end)
+
+	describe("types", function()
+		test("knows the types of the modules it requires by string, by their qualified names", function()
+			fs.writeDir("build/aliases/lib")
+			fs.writeFile(
+				"build/aliases/Types.luau",
+				"export type Point = { x: number, -- across\n\ty: number }\nreturn {}\n"
+			)
+			fs.writeFile("build/aliases/lib/Inner.lua", "export type Size = number\nreturn {}\n")
+			local source = 'local Types = require("./Types")\nlocal Inner = require("@self/Inner")\n'
+				.. 'local Gone = require("../gone")\nlocal M = {}\nfunction M.move(p: Types.Point, s: Inner.Size) end\nreturn M\n'
+			fs.writeFile("build/aliases/lib/init.luau", source)
+			local members, types = inspect.source(source)
+			local aliases = spec.typeAliases({
+				version = 1,
+				module = "build/aliases/lib/init.luau",
+				name = "lib",
+				members = members,
+				types = types,
+				specs = {},
+			})
+			expect(aliases["Types.Point"]).toBe("{ x: number, \n\ty: number }")
+			expect(aliases.Point).toBe(aliases["Types.Point"])
+			expect(aliases["Inner.Size"]).toBe("number")
+			expect(spec.arguments(members[1].params, aliases)).toEqual({ "{ x = 1, y = 1 }", "1" })
+		end)
 	end)
 
 	describe("where specs go", function()
@@ -129,13 +284,14 @@ return Playthrough.spec(function()
 			)
 		end)
 
-		test("a folder two levels claim, or a glob, gets the level's suffix", function()
+		test("a level folder inside another needs no suffix; a glob gets the level's", function()
 			local nested = { unit = "tests", integration = "tests/integration", e2e = "tests/e2e" }
-			expect(spec.location("src/Prices.luau", "integration", nested)).toBe(
-				"tests/integration/Prices.integration.luau"
-			)
+			expect(spec.location("src/Prices.luau", "integration", nested)).toBe("tests/integration/Prices.spec.luau")
 			local globbed = { unit = "src/**/*.spec.luau", integration = "tests/integration", e2e = "e2e" }
 			expect(spec.location("src/shop/Prices.luau", "unit", globbed)).toBe("src/shop/Prices.unit.luau")
+			expect(spec.location("src/integration/Saves.luau", "unit", nested)).toBe(
+				"tests/integration/Saves.unit.luau"
+			)
 		end)
 
 		test("requires Playthrough from the runtime's path, as the example spec does", function()
@@ -212,6 +368,25 @@ return Playthrough.spec(function()
 			local plan = spec.plan(report(), "tests/unit/MathUtil.spec.luau", "x", testEZ)
 			expect(plan.text).toBeNil()
 			expect(plan.problem).toContain("is not a Playthrough spec")
+			local tests = spec.tests(report(), "MathUtil")
+			local noExpect =
+				'local Playthrough = require("x")\nlocal test = Playthrough.test\nreturn Playthrough.spec(function()\nend)\n'
+			expect(select(2, spec.merge(noExpect, report(), "a.spec.luau", tests))).toBe(
+				"a.spec.luau has no local expect from Playthrough to add tests with"
+			)
+			local locals = "local test, expect = Playthrough.test, Playthrough.expect\n"
+			expect(
+				select(
+					2,
+					spec.merge(locals .. "return Playthrough.spec(function() end)", report(), "a.spec.luau", tests)
+				)
+			).toBe("a.spec.luau: could not find where its spec function ends")
+			expect(
+				select(
+					2,
+					spec.merge(locals .. "return Playthrough.spec(function()\nend)\n", report(), "a.spec.luau", tests)
+				)
+			).toBe("a.spec.luau does not require Playthrough as local Playthrough")
 		end)
 	end)
 end)

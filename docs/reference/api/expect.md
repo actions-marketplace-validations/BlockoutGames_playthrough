@@ -21,10 +21,20 @@ such as `"a.b"` or `{ "a", "b" }`). Jest's names work too: `toStrictEqual`, `toB
 records into it (for APIs that refuse a callable table); `Playthrough.jest.spyOn(table, key)`
 replaces a function with a mock that calls the original. A mock has `mock.calls`,
 `mock.results`, `mockReturnValue`, `mockReturnValueOnce`, `mockImplementation`,
-`mockImplementationOnce`, `mockClear`, `mockReset` and `mockRestore`.
+`mockImplementationOnce`, `mockClear`, `mockReset` and `mockRestore`. Each call in
+`mock.calls` has its argument count as `n`, so `table.unpack(call, 1, call.n)` keeps trailing
+nils; equality ignores it.
 
 `toHaveBeenCalled()`, `toHaveBeenCalledTimes(n)`, `toHaveBeenCalledWith(...)`,
 `toHaveBeenLastCalledWith(...)`, `toHaveBeenNthCalledWith(n, ...)` check what a mock recorded.
+`toHaveBeenCalledBefore(other)` compares two mocks' first calls, and `toHaveNoOtherCalls()` passes
+when every call of a mock (or of each mock in a table) was matched by a call matcher that passed.
+`mockName(name)` names a mock in messages.
+
+`Playthrough.mock`, `Playthrough.spy`, `Playthrough.when`, `Playthrough.strict` and
+`Playthrough.mocked` mock whole tables and modules, stub by argument and make strict mocks
+([Mocking](../../guide/mocking.md)). Every mock a test makes or changes goes back as it was when
+the test ends.
 
 ```luau
 local mock, onBuy = Playthrough.jest.fn()

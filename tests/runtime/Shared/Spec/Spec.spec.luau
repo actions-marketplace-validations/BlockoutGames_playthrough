@@ -107,4 +107,39 @@ return Playthrough.spec(function()
 		expect((Spec.findClientFunction("specTestReader") :: any)()).toBe(7)
 		expect(Spec.findClientFunction("nobody")).toBeNil()
 	end)
+
+	test("a test registered with numbered duplicates gets the next free number", function()
+		local collected = Spec.collect(Spec.define(function()
+			Spec.test("pays", function() end)
+			Spec.test("pays", { numberDuplicates = true }, function() end)
+			Spec.test("pays", { numberDuplicates = true }, function() end)
+		end))
+		expect(collected.tests[2].name).toBe("pays (2)")
+		expect(collected.tests[3].name).toBe("pays (3)")
+	end)
+
+	test("a test declared from no spec line has no line", function()
+		local collected = Spec.collect(Spec.define(function()
+			-- Called straight from a coroutine, and from under runtime and C frames only.
+			local register = getmetatable(Spec.test :: any).__call
+			coroutine.wrap(register)(Spec.test, "from a coroutine", function() end)
+			pcall(
+				pcall,
+				pcall,
+				pcall,
+				pcall,
+				pcall,
+				pcall,
+				pcall,
+				pcall,
+				pcall,
+				register,
+				Spec.test,
+				"deep",
+				function() end
+			)
+		end))
+		expect(collected.tests[1].line).toBeNil()
+		expect(collected.tests[2].line).toBeNil()
+	end)
 end)

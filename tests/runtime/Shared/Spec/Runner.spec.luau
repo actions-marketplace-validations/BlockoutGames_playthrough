@@ -177,7 +177,11 @@ return Playthrough.spec(function()
 				Spec.test.each({ { coins = 5 } })("pays $coins", function(row)
 					table.insert(seen, row.coins)
 				end)
+				Spec.test.each({ { item = { "sword" } } })("carries $item, not $gems", function() end)
+				Spec.test.each({ { { "sword" } } })("holds %j", function() end)
 			end)
+			expect(results['carries { "sword" }, not $gems'].status).toBe("passed")
+			expect(results['holds { "sword" }'].status).toBe("passed")
 			expect(results["maps 1 to a"].status).toBe("passed")
 			expect(results["maps 2 to b"].status).toBe("passed")
 			expect(results["pays 5"].status).toBe("passed")
@@ -197,6 +201,12 @@ return Playthrough.spec(function()
 			expect(results["Shop › buys more"].status).toBe("skipped")
 			expect(results["focused"].status).toBe("skipped")
 			expect(results["off"].status).toBe("skipped")
+			local inSkipped = run(function()
+				Spec.test.describe.skip("Closed", function()
+					Spec.test("buys", function() end)
+				end)
+			end, { names = { "Closed › buys" } })
+			expect(inSkipped["Closed › buys"].status).toBe("skipped")
 		end)
 
 		test("each test knows the spec line that declared it", function()
@@ -241,10 +251,22 @@ return Playthrough.spec(function()
 			expect(finished).toBe(false)
 		end)
 
-		test("lineIn finds the spec's line in a traceback", function()
-			local trace = "Shared/Expect:20\ntests/shop.spec.luau:12 function body\ntests/shop.spec.luau:40"
-			expect(Runner.lineIn(trace, "tests/shop.spec.luau")).toBe(12)
+		test("lineIn finds the test's own line in a traceback, below a helper in the spec", function()
+			local trace =
+				"Shared/Expect:20\ntests/shop.spec.luau:12 function helper\ntests/shop.spec.luau:40\nRunner:239"
+			expect(Runner.lineIn(trace, "tests/shop.spec.luau")).toBe(40)
 			expect(Runner.lineIn(trace, "elsewhere")).toBeNil()
+		end)
+
+		test("an error's traceback stops at the spec's last frame, without the runner's", function()
+			local caught = {
+				problem = "src/Shop.luau:6: no item",
+				trace = "src/Shop.luau:6\ntests/shop.spec.luau:9\nRunner:239\nRunner:47",
+			}
+			expect((Runner.describe(caught, "tests/shop.spec.luau"))).toBe(
+				"src/Shop.luau:6: no item\nsrc/Shop.luau:6\ntests/shop.spec.luau:9"
+			)
+			expect((Runner.describe(caught))).toBe(`src/Shop.luau:6: no item\n{caught.trace}`)
 		end)
 	end)
 

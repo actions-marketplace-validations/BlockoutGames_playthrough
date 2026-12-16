@@ -43,6 +43,11 @@
 					"minimum": 0,
 					"type": "number"
 				},
+				"combine": {
+					"default": false,
+					"description": "Hold the minimums to every level's coverage added together: a `playthrough test` that runs every level the project has checks them on the levels together, as `playthrough merge-reports` does on the reports it merges; a run of fewer levels does not.",
+					"type": "boolean"
+				},
 				"enabled": {
 					"default": false,
 					"description": "Measure coverage on every run, as if --coverage were given; --no-coverage skips it once.",
@@ -319,6 +324,14 @@
 					"default": true,
 					"description": "Keep each worker's Studio open from one end-to-end spec file to the next (each file still gets a fresh test session). false: launch Studio for every file.",
 					"type": "boolean"
+				},
+				"swap": {
+					"default": [],
+					"description": "Game files the integration and end-to-end test place builds from a test file instead, as \"game file=test file\": [\"src/shared/Config/Features.luau=tests/studio/Features.luau\"] turns systems on for the Studio levels only. A swapped file is left out of their coverage. A `.swap.luau` file in the integration or end-to-end folder does the same with no setting: `tests/integration/Config/Features.swap.luau` stands in for `src/Config/Features.luau`.",
+					"items": {
+						"type": "string"
+					},
+					"type": "array"
 				},
 				"workers": {
 					"default": 1,

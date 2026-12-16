@@ -64,6 +64,8 @@ local function holds(root: string, file: string): boolean
 end
 
 -- The levels that claim a file: its suffix's, or each whose `specs` holds a *.spec / *.test file.
+-- Of two folders, one inside the other, the deeper one's level takes the file (`[unit] specs =
+-- "tests"` leaves tests/integration to integration); a glob that overlaps stays a conflict.
 function discover.claims(file: string, roots: Roots): { Kind }
 	local name = string.match(file, "[^/]+$") or file
 	local level = suffixed(name)
@@ -78,7 +80,20 @@ function discover.claims(file: string, roots: Roots): { Kind }
 			end
 		end
 	end
-	return claimed
+	local deepest, longest, tie = nil, -1, false
+	for _, kind in claimed do
+		local root = (roots :: any)[kind]
+		if string.find(root, "[%*%?]") then
+			return claimed
+		end
+		local length = #paths.normalize(root)
+		if length > longest then
+			deepest, longest, tie = kind, length, false
+		elseif length == longest then
+			tie = true
+		end
+	end
+	return if #claimed > 1 and not tie then { deepest :: Kind } else claimed
 end
 
 -- Every file with a spec's name: in the project, and in each level's `specs` folder even when

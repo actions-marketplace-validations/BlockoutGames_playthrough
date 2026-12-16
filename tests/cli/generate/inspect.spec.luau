@@ -1,5 +1,6 @@
 --!strict
 local Playthrough = require("../../../packages/runtime/src")
+local fs = require("@lune/fs")
 local inspect = require("../../../packages/cli/src/generate/inspect")
 local test, expect, describe = Playthrough.test, Playthrough.expect, Playthrough.describe
 
@@ -131,6 +132,22 @@ return {
 			expect(members[2].params[2]).toEqual({ name = "b", type = "number", optional = false })
 		end)
 
+		test("an untyped parameter is not optional, and a nested table is not a member", function()
+			local members = inspect.source("return { config = { depth = 1 }, double = function(a) return a * 2 end }")
+			expect(#members).toBe(1)
+			expect(members[1].name).toBe("double")
+			expect(members[1].params[1].optional).toBe(false)
+		end)
+
+		test("a frozen module exports what it would unfrozen", function()
+			local named = inspect.source("local M = {}\nfunction M.add(a: number) end\nreturn table.freeze(M)")
+			expect(#named).toBe(1)
+			expect(named[1].name).toBe("add")
+			local literal = inspect.source("return table.freeze({ sub = function(a: number) end })")
+			expect(#literal).toBe(1)
+			expect(literal[1].name).toBe("sub")
+		end)
+
 		test("a module that returns no table exports nothing", function()
 			expect((inspect.source("return function(a: number) end"))).toEqual({})
 		end)
@@ -167,8 +184,68 @@ end)
 			expect(found.label).toEqual({})
 		end)
 
+		test("a focused test counts, a test titled by a variable does not, and a broken spec tests nothing", function()
+			local found = inspect.usages(
+				"tests/Shop.spec.luau",
+				[[
+local Shop = require("../src/Shop")
+local name = "computed"
+test.only("prices", function()
+	Shop.price({ name = "a", price = 1 }, 1)
+end)
+test(name, function()
+	Shop.label(nil)
+end)
+test("unclosed", function()
+	Shop.total({})
+]],
+				"Shop",
+				members
+			) :: any
+			expect(found.price).toEqual({ { file = "tests/Shop.spec.luau", line = 3, name = "prices" } })
+			expect(found.label).toEqual({})
+			expect(#found.total).toBe(1)
+			expect(inspect.usages("b.spec.luau", 'local Shop = require("Shop")\nlocal s = "open', "Shop", members)).toEqual({})
+		end)
+
 		test("a spec that does not require the module tests none of it", function()
 			expect(inspect.usages("a.spec.luau", 'test("price", function() end)', "Shop", members)).toBeNil()
+		end)
+	end)
+	describe("inspect.module", function()
+		local ROOT = "build/inspect-fixture"
+
+		test("reads a module and the specs that require it", function()
+			if fs.isDir(ROOT) then
+				fs.removeDir(ROOT)
+			end
+			fs.writeDir(ROOT)
+			fs.writeFile(`{ROOT}/Shop.luau`, SHOP)
+			fs.writeFile(
+				`{ROOT}/Shop.spec.luau`,
+				'local Shop = require("./Shop")\ntest("prices", function()\n\tShop.price({}, 1)\nend)\n'
+			)
+			fs.writeFile(`{ROOT}/Other.spec.luau`, 'test("other", function() end)')
+			local report = inspect.module(
+				`{ROOT}/Shop.luau`,
+				{ `{ROOT}/Shop.luau`, `{ROOT}/Shop.spec.luau`, `{ROOT}/Other.spec.luau`, `{ROOT}/Gone.spec.luau` }
+			)
+			expect(report.name).toBe("Shop")
+			expect(report.specs).toEqual({ `{ROOT}/Shop.spec.luau` })
+			local price = byName(report.members).price
+			expect(price.tests).toEqual({ { file = `{ROOT}/Shop.spec.luau`, line = 2, name = "prices" } })
+		end)
+
+		test("refuses a file that is not Luau, or Luau it cannot read", function()
+			fs.writeFile(`{ROOT}/notes.txt`, "hello")
+			fs.writeFile(`{ROOT}/Broken.luau`, 'return { name = "open')
+			expect(function()
+				inspect.module(`{ROOT}/notes.txt`, {})
+			end).toThrow("notes.txt is not a Luau file")
+			expect(function()
+				inspect.module(`{ROOT}/Broken.luau`, {})
+			end).toThrow("Broken.luau: ")
+			fs.removeDir(ROOT)
 		end)
 	end)
 end)

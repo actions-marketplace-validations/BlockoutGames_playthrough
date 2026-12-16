@@ -1,4 +1,4 @@
-// Starts playthrough and stops it with every process it started (Studio, Lune).
+// Starts playthrough, and stops it by closing its input: it then ends the Studio sessions it started.
 
 import * as childProcess from "child_process";
 import * as fs from "fs";
@@ -56,6 +56,9 @@ export function resolveCommand(command: string, options: ResolveOptions): string
 export const notFound = (command: string) =>
 	new Error(`Could not find "${command}". Install the playthrough CLI with Rokit, or set playthrough.command.`);
 
+/** How long a run told to stop has to end its Studio sessions before it is ended itself. */
+export const STOP_GRACE_MS = 5000;
+
 export interface Finished {
 	code: number | null;
 	stdout: string;
@@ -80,11 +83,10 @@ export function start(
 	if (!file) return { done: Promise.reject(notFound(argv[0])), kill: () => {} };
 	const child = childProcess.spawn(file, argv.slice(1), {
 		cwd: options.cwd,
-		env: options.env,
+		// Closing its input stops it: it ends the Studio sessions it started, then exits.
+		env: { ...options.env, PLAYTHROUGH_STOP_ON_EOF: "1" },
 		shell: false,
 		windowsHide: true,
-		// Its own process group, so kill() reaches the processes it starts too.
-		detached: process.platform !== "win32",
 	});
 	let stdout = "";
 	let stderr = "";
@@ -102,16 +104,9 @@ export function start(
 	});
 	const kill = () => {
 		if (child.pid === undefined || child.exitCode !== null) return;
-		if (process.platform === "win32") {
-			const taskkill = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
-			childProcess.spawn(taskkill, ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true });
-		} else {
-			try {
-				process.kill(-child.pid, "SIGTERM");
-			} catch {
-				child.kill("SIGTERM");
-			}
-		}
+		child.stdin.end();
+		// Only if it is stuck: it alone, as its Studio sessions quit when their work ends.
+		setTimeout(() => child.exitCode === null && child.signalCode === null && child.kill(), STOP_GRACE_MS).unref();
 	};
 	return { done, kill };
 }

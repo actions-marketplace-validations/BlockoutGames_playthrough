@@ -157,5 +157,10 @@ return Playthrough.spec(function()
 		expect(json.encode({ a = 0 / 0, b = 3, c = 0.5, d = 'say "hi"\n', e = {}, f = json.object() })).toBe(
 			'{"a":null,"b":3,"c":0.5,"d":"say \\"hi\\"\\n","e":[],"f":{}}'
 		)
+		-- A hole in a list is null, a table keyed from 2 is an object, and anything else its name.
+		local holed: { any } = { 1, nil, 3 }
+		expect(json.encode(holed)).toBe("[1,null,3]")
+		expect(json.encode({ [2] = "two" })).toBe('{"2":"two"}')
+		expect(json.encode(print)).toMatch('^"function: ')
 	end)
 end)

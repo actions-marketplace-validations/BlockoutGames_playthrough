@@ -178,7 +178,7 @@ The first release.
   `session:dataStore(name)` reads what the game saved.
 - Argon as well as Rojo builds the test place: `builder = "argon"` in `playthrough.toml`.
 - An agent skill (`skills/playthrough/SKILL.md`) that `init` installs for Claude Code, Codex and
-  other agents ([AI agents](docs/ai.md)).
+  other agents ([AI agents](https://github.com/BlockoutGames/playthrough/blob/HEAD/docs/tools/ai.md)).
 - No other install: `playthrough init` scaffolds `tests/unit`, `tests/integration` and
   `tests/e2e` with a passing example each, a minimal `default.project.json` in a folder with no
   Rojo project, and the runtime at `DevPackages/Playthrough` when no Wally install is there, so

@@ -1,0 +1,272 @@
+{
+  "at": 1797308631,
+  "clickDetectors": [
+    {
+      "distance": 32,
+      "path": [
+        "Workspace",
+        "Button",
+        "Detector"
+      ]
+    }
+  ],
+  "dataStores": [
+    {
+      "name": "PlayerData",
+      "ordered": false,
+      "scripts": [
+        "ServerScriptService.Demo"
+      ]
+    }
+  ],
+  "guis": [
+    {
+      "buttons": [
+        {
+          "name": "ShopButton",
+          "path": "ShopButton",
+          "testId": "open-shop",
+          "text": "Shop",
+          "visible": true
+        },
+        {
+          "name": "CollectButton",
+          "path": "CollectButton",
+          "testId": "collect",
+          "text": "Collect",
+          "visible": true
+        },
+        {
+          "name": "CloseButton",
+          "path": "Shop > CloseButton",
+          "testId": "close-shop",
+          "text": "Close",
+          "visible": false
+        },
+        {
+          "name": "Locked",
+          "path": "Shop > Locked",
+          "testId": "locked",
+          "text": "Locked",
+          "visible": false
+        },
+        {
+          "name": "Item1",
+          "path": "Shop > Items > Item1",
+          "testId": "item-1",
+          "text": "Sword 1",
+          "visible": false
+        },
+        {
+          "name": "Item2",
+          "path": "Shop > Items > Item2",
+          "testId": "item-2",
+          "text": "Sword 2",
+          "visible": false
+        },
+        {
+          "name": "Item3",
+          "path": "Shop > Items > Item3",
+          "testId": "item-3",
+          "text": "Sword 3",
+          "visible": false
+        },
+        {
+          "name": "Item4",
+          "path": "Shop > Items > Item4",
+          "testId": "item-4",
+          "text": "Sword 4",
+          "visible": false
+        },
+        {
+          "name": "Item5",
+          "path": "Shop > Items > Item5",
+          "testId": "item-5",
+          "text": "Sword 5",
+          "visible": false
+        },
+        {
+          "name": "Item6",
+          "path": "Shop > Items > Item6",
+          "testId": "item-6",
+          "text": "Sword 6",
+          "visible": false
+        },
+        {
+          "name": "Item7",
+          "path": "Shop > Items > Item7",
+          "testId": "item-7",
+          "text": "Sword 7",
+          "visible": false
+        },
+        {
+          "name": "Item8",
+          "path": "Shop > Items > Item8",
+          "testId": "item-8",
+          "text": "Sword 8",
+          "visible": false
+        },
+        {
+          "name": "Item9",
+          "path": "Shop > Items > Item9",
+          "testId": "item-9",
+          "text": "Sword 9",
+          "visible": false
+        },
+        {
+          "name": "Item10",
+          "path": "Shop > Items > Item10",
+          "testId": "item-10",
+          "text": "Sword 10",
+          "visible": false
+        },
+        {
+          "name": "Item11",
+          "path": "Shop > Items > Item11",
+          "testId": "item-11",
+          "text": "Sword 11",
+          "visible": false
+        },
+        {
+          "name": "Item12",
+          "path": "Shop > Items > Item12",
+          "testId": "item-12",
+          "text": "Sword 12",
+          "visible": false
+        },
+        {
+          "name": "Item13",
+          "path": "Shop > Items > Item13",
+          "testId": "item-13",
+          "text": "Sword 13",
+          "visible": false
+        },
+        {
+          "name": "Item14",
+          "path": "Shop > Items > Item14",
+          "testId": "item-14",
+          "text": "Sword 14",
+          "visible": false
+        },
+        {
+          "name": "Item15",
+          "path": "Shop > Items > Item15",
+          "testId": "item-15",
+          "text": "Sword 15",
+          "visible": false
+        },
+        {
+          "name": "Item16",
+          "path": "Shop > Items > Item16",
+          "testId": "item-16",
+          "text": "Sword 16",
+          "visible": false
+        },
+        {
+          "name": "Item17",
+          "path": "Shop > Items > Item17",
+          "testId": "item-17",
+          "text": "Sword 17",
+          "visible": false
+        },
+        {
+          "name": "Item18",
+          "path": "Shop > Items > Item18",
+          "testId": "item-18",
+          "text": "Sword 18",
+          "visible": false
+        },
+        {
+          "name": "Item19",
+          "path": "Shop > Items > Item19",
+          "testId": "item-19",
+          "text": "Sword 19",
+          "visible": false
+        },
+        {
+          "name": "Item20",
+          "path": "Shop > Items > Item20",
+          "testId": "item-20",
+          "text": "Sword 20",
+          "visible": false
+        },
+        {
+          "name": "SaveButton",
+          "path": "SaveButton",
+          "testId": "save-name",
+          "text": "Save",
+          "visible": true
+        }
+      ],
+      "enabled": true,
+      "inputs": [
+        {
+          "name": "NameBox",
+          "path": "NameBox",
+          "testId": "name",
+          "text": "Your name",
+          "visible": true
+        }
+      ],
+      "name": "DemoGui"
+    }
+  ],
+  "modules": {},
+  "project": "default.project.json",
+  "prompts": [
+    {
+      "action": "Open",
+      "distance": 10,
+      "hold": 0.5,
+      "object": "Kiosk",
+      "path": [
+        "Workspace",
+        "Kiosk",
+        "Prompt"
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "class": "RemoteEvent",
+      "path": [
+        "ReplicatedStorage",
+        "DemoRemotes",
+        "Collect"
+      ]
+    },
+    {
+      "class": "RemoteEvent",
+      "path": [
+        "ReplicatedStorage",
+        "DemoRemotes",
+        "Collected"
+      ]
+    },
+    {
+      "class": "RemoteEvent",
+      "path": [
+        "ReplicatedStorage",
+        "DemoRemotes",
+        "Donate"
+      ]
+    },
+    {
+      "class": "RemoteFunction",
+      "path": [
+        "ReplicatedStorage",
+        "DemoRemotes",
+        "GetCoins"
+      ]
+    }
+  ],
+  "spawns": [
+    [
+      "Workspace",
+      "Spawn"
+    ]
+  ],
+  "starterGuis": {},
+  "tools": {},
+  "version": 1
+}

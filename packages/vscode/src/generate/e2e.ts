@@ -17,7 +17,9 @@ const LUAU: vscode.DocumentSelector = [
 	{ language: "lua", scheme: "file" },
 ];
 
-export function registerE2e(): vscode.Disposable[] {
+const HIDE_HINT = "playthrough.hideSurveyHint";
+
+export function registerE2e(state: vscode.Memento): vscode.Disposable[] {
 	let targets: Promise<Targets> | undefined;
 	let hinted = false;
 
@@ -32,16 +34,18 @@ export function registerE2e(): vscode.Disposable[] {
 		return targets;
 	};
 
-	/** Once a session: completion of the game's elements needs a survey. */
+	/** Once a session, until turned off: completion of the game's elements needs a survey. */
 	const hint = async (error: unknown) => {
-		if (hinted) return;
+		if (hinted || state.get(HIDE_HINT)) return;
 		hinted = true;
 		const message = messageOf(error);
 		const missing = /no saved survey/.test(message);
 		const text = missing
 			? "Playthrough completes e2e specs with the game's buttons, remotes and prompts once it has surveyed the game."
 			: `Playthrough could not read the survey: ${message}`;
-		if ((await vscode.window.showInformationMessage(text, "Survey the game")) === "Survey the game") runTask("survey");
+		const picked = await vscode.window.showInformationMessage(text, "Survey the game", "Don't show again");
+		if (picked === "Survey the game") runTask("survey");
+		else if (picked === "Don't show again") await state.update(HIDE_HINT, true);
 	};
 
 	const e2eFolder = (root: string) => {

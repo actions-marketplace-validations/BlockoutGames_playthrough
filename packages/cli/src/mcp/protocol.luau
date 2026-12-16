@@ -31,8 +31,9 @@ protocol.UNSUPPORTED_VERSION = -32022
 
 export type Schema = { [string]: any }
 
--- One tool: what tools/list shows, and `run`, which returns a table (the tool's structured
--- result) or errors with a message the model can act on (a tool execution error).
+-- One tool: what tools/list shows, and `run`, which returns its answer as text, or a table (sent
+-- as JSON and as structured content), or errors with a message the model can act on (a tool
+-- execution error).
 export type Tool = {
 	name: string,
 	title: string?,
@@ -151,6 +152,9 @@ local function call(server: Server, params: any): (any, string?)
 	if not ok then
 		local message = if type(value) == "table" and value.message then value.message else tostring(value)
 		return { content = { { type = "text", text = message } }, isError = true }, nil
+	end
+	if type(value) == "string" then
+		return { content = { { type = "text", text = value } }, isError = false }, nil
 	end
 	return { content = { { type = "text", text = json.encode(value) } }, structuredContent = value, isError = false },
 		nil

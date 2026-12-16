@@ -36,12 +36,6 @@ return {
 			table.insert(roots, path)
 		end
 		local watcher = watch.new(roots)
-		task.spawn(function()
-			while true do
-				task.wait(1)
-				pcall(watcher.scan)
-			end
-		end)
 
 		-- The results of the plugin's current run, written as a report when it finishes.
 		local batch: { any } = {}
@@ -94,9 +88,11 @@ return {
 		})
 		print(`playthrough serve: listening on localhost:{port} for the Studio plugin (Ctrl+C to stop)`)
 		print(`specs: {settings.run.specs}  project: {settings.project}  watching: {table.concat(roots, ", ")}`)
-		-- main exits when a command returns, so serve waits until it is stopped.
+		-- main exits when a command returns, so serve scans for saves here until it is stopped: one
+		-- thread, so stopping it leaves nothing running.
 		while true do
-			task.wait(3600)
+			task.wait(1)
+			pcall(watcher.scan)
 		end
 	end,
 }

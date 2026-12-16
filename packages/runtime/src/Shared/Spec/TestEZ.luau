@@ -33,13 +33,15 @@ local extensions: { [string]: Matcher } = {}
 -- TestEZ's context: a table a test and its hooks receive, whose keys are written once, that sees
 -- the values its describe's beforeAll wrote.
 local function newContext(parent: any): any
+	-- Values live behind the context, so writing a key it already holds still comes through here.
+	local values = setmetatable({}, { __index = parent })
 	return setmetatable({}, {
-		__index = parent,
-		__newindex = function(self: any, key: any, value: any)
-			if self[key] ~= nil then
+		__index = values,
+		__newindex = function(_, key: any, value: any)
+			if values[key] ~= nil then
 				error(string.format("Cannot reassign %s in context", tostring(key)), 2)
 			end
-			rawset(self, key, value)
+			values[key] = value
 		end,
 	})
 end

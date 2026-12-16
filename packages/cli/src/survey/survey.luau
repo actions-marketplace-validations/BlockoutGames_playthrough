@@ -9,6 +9,7 @@
 -- The survey is kept in <report folder>/survey.json for `survey --write`, `--cached` and the MCP
 -- server's tools.
 
+local datetime = require("@lune/datetime")
 local fs = require("@lune/fs")
 local roblox = require("@lune/roblox")
 local serde = require("@lune/serde")
@@ -119,8 +120,10 @@ function survey.run(settings: config.Config, options: RunOptions): Survey
 	options.say(`Building the test place from {settings.project}...`)
 	local built = place.build(settings.project, settings.builder, {}, settings.runtime)
 	options.say("Surveying the game: one session with one player\n")
-	local bootFile = paths.join(place.WORK, "survey-boot.luau")
-	local logFile = paths.join(place.WORK, "survey-log.txt")
+	-- Studio's session log is found by the boot file's path: a name no earlier survey used.
+	local run = datetime.now().unixTimestampMillis
+	local bootFile = paths.join(place.WORK, `survey-boot-{run}.luau`)
+	local logFile = paths.join(place.WORK, `survey-log-{run}.txt`)
 	fs.writeFile(bootFile, boot.script({ file = "survey", path = {}, survey = true }))
 	local outcome = studio.run(options.executable, built.file, bootFile, logFile, survey.TIMEOUT)
 	if options.keepLogs then

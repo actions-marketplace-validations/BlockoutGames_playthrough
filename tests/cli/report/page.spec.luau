@@ -248,6 +248,9 @@ return Playthrough.spec(function()
 					seconds = 1,
 					tests = {
 						make("a", "failed", 1, { line = 10, error = "../secret.luau:1: no\n/etc/x.luau:2" }),
+						make("c", "failed", 1, {
+							error = "a.luau:1: x\nb.luau:1\nc.luau:1\nfixtures/demo/e2e/Shop.e2e.luau:20",
+						}),
 						make("b", "passed", 1, { line = 12 }),
 					},
 				},
@@ -259,6 +262,7 @@ return Playthrough.spec(function()
 			expect(snippets["fixtures/demo/e2e/Shop.e2e.luau:12"]).toBeNil()
 			expect(snippets["../secret.luau:1"]).toBeNil()
 			expect(snippets["/etc/x.luau:2"]).toBeNil()
+			expect(snippets["fixtures/demo/e2e/Shop.e2e.luau:20"]).toBeNil() -- past the first three frames
 		end)
 	end)
 

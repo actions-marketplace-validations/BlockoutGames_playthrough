@@ -4,7 +4,7 @@
 local Expect = require("../../../packages/runtime/src/Shared/Assertions/Expect")
 local Playthrough = require("../../../packages/runtime/src")
 local TestEZ = require("../../../packages/runtime/src/Shared/Spec/TestEZ")
-local instances = require("../../../packages/cli/src/unit/instances")
+local backstage = require("../../../packages/backstage/src")
 local place = require("../../../packages/cli/src/studio/place")
 local selection = require("../../../packages/cli/src/specs/selection")
 local unit = require("../../../packages/cli/src/unit/run")
@@ -31,7 +31,7 @@ end
 
 return Playthrough.spec(function()
 	test("TestEZ specs run unchanged: hooks with context, the expectation chain, focus and skip", function()
-		local tree = instances.new(place.sourcemap("fixtures/testez/default.project.json", "rojo"))
+		local tree = backstage.instances.new(place.sourcemap("fixtures/testez/default.project.json", "rojo"))
 		local files = {}
 		for _, name in { "Focus", "Inventory", "Matchers", "Skip" } do
 			table.insert(files, { file = `{ROOT}/{name}.spec.lua`, path = {} })

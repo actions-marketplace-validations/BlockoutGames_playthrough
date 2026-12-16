@@ -138,6 +138,16 @@ return Playthrough.spec(function()
 		expect(unnamed.file).toBe(`{root}/tests/e2e/X.e2e.luau`)
 		local _, default = save({ source = "-- fourth" })
 		expect(default.file).toBe(`{root}/tests/e2e/Recorded.e2e.luau`)
+		-- A name taken a hundred times over is refused rather than written over.
+		fs.writeFile(`{root}/tests/e2e/Full.e2e.luau`, "")
+		for index = 2, 99 do
+			fs.writeFile(`{root}/tests/e2e/Full{index}.e2e.luau`, "")
+		end
+		local full, taken = save({ source = "-- fifth", name = "full" })
+		expect(full).toBe(500)
+		expect(taken.error).toBe(
+			`{root}/tests/e2e already has Full.e2e.luau to Full99.e2e.luau; give the recording another name`
+		)
 		expect((save({ name = "x" }))).toBe(400)
 		expect((save({ source = string.rep("x", server.MAX_SPEC + 1) }))).toBe(400)
 		expect((call(handler, "POST", "/api/save-spec", serde.encode("json", { source = "x" }), { headers = {} }))).toBe(
@@ -182,6 +192,7 @@ return Playthrough.spec(function()
 		-- Without the hooks, the routes say so rather than fail.
 		expect((call(handle, "GET", "/api/changes"))).toBe(404)
 		expect((call(handle, "POST", "/api/open", serde.encode("json", { file = "a.luau" })))).toBe(404)
+		expect((call(handle, "POST", "/api/show-report", "{}"))).toBe(404)
 	end)
 
 	test("the watcher numbers each change and hands back what changed since", function()
@@ -202,6 +213,18 @@ return Playthrough.spec(function()
 		expect(watcher.changes(1, 0).files).toEqual({ `{folder}/a.luau` })
 		-- A version from before serve restarted starts the plugin over.
 		expect(watcher.changes(99, 0)).toEqual({ version = 2, files = {} })
+		-- Asked for changes after the current version, it waits for one, then answers with none.
+		local started = os.clock()
+		expect(watcher.changes(2, 0.3)).toEqual({ version = 2, files = {} })
+		expect(os.clock() - started >= 0.25).toBe(true)
+		-- Only the last KEEP changes are remembered.
+		local keep = watch.KEEP
+		watch.KEEP = 1
+		fs.writeFile(`{folder}/c.luau`, "return 3")
+		fs.writeFile(`{folder}/d.luau`, "return 4")
+		watcher.scan()
+		watch.KEEP = keep
+		expect(watcher.changes(2, 0).files).toEqual({ `{folder}/d.luau` })
 		fs.removeDir(folder)
 	end)
 

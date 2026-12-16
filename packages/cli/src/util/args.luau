@@ -80,7 +80,13 @@ args.OPTIONS = {
 	},
 	{ name = "dry-run", description = "Print what generate would write, and write nothing" },
 	{ name = "runtime", description = "Write or refresh only the runtime copy (init)" },
+	{ name = "agents", description = "Only set up AI agents: skill, MCP configs, instructions (init)" },
+	{ name = "no-agents", description = "Leave out the AI agent setup (init)" },
 	{ name = "member", value = "name", description = "Only the tests of this function of the module (generate)" },
+	{
+		name = "static",
+		description = "Write tests from the module's source alone, with TODOs, without running it (generate)",
+	},
 	{ name = "studio", value = "path", description = "Use this RobloxStudioBeta executable" },
 	{ name = "config", value = "file", description = "Read this file instead of playthrough.toml" },
 	{

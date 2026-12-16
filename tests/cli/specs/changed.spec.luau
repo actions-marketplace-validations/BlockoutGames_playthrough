@@ -20,6 +20,32 @@ end
 
 return Playthrough.spec(function()
 	describe("--only-changed", function()
+		test("asks git what changed, and says when no spec is left to run", function()
+			local never: any = { { file = "tests/zzz-never.spec.luau", path = {} } }
+			local all, none = changed.apply(never, nil)
+			expect(all).toBe(never)
+			expect(none).toBeNil()
+			local kept, line = changed.apply(never, true)
+			expect(#kept).toBe(0)
+			expect(line).toBe("No spec file changed since HEAD, or names a changed module: nothing to run.")
+			expect(select(2, changed.apply(never, "HEAD~0"))).toBe(
+				"No spec file changed since HEAD~0, or names a changed module: nothing to run."
+			)
+			expect(function()
+				changed.apply(never, "no-such-ref-xyz")
+			end).toThrow("--only-changed needs git: git merge-base no-such-ref-xyz HEAD failed")
+		end)
+
+		test("a new file git does not track yet counts as changed", function()
+			local file = "tests/cli/specs/changed-probe.txt"
+			fs.writeFile(file, "new")
+			local ok, kept, line = pcall(changed.apply, { { file = file, path = {} } } :: any, true)
+			fs.removeFile(file)
+			expect(ok).toBe(true)
+			expect(#kept).toBe(1)
+			expect(line).toBeNil()
+		end)
+
 		test("a module goes by its file name, an init file by its folder", function()
 			expect(changed.moduleName("src/shared/Shop.luau")).toBe("Shop")
 			expect(changed.moduleName("src/server/Game.server.luau")).toBe("Game")

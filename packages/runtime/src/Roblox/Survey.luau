@@ -146,17 +146,16 @@ function Survey.world(root: Instance, ignore: { Instance }?): World
 end
 
 -- Whether an element shows: it and every GuiObject above it Visible, in an enabled ScreenGui.
+-- Only called on what is inside a ScreenGui, so the walk always meets one.
 local function shown(instance: Instance): boolean
-	local node: Instance? = instance
-	while node do
-		if node:IsA("LayerCollector") then
-			return (node :: LayerCollector).Enabled
-		elseif node:IsA("GuiObject") and not node.Visible then
+	local node: Instance = instance
+	while not node:IsA("LayerCollector") do
+		if node:IsA("GuiObject") and not node.Visible then
 			return false
 		end
-		node = node.Parent
+		node = node.Parent :: Instance
 	end
-	return true
+	return (node :: LayerCollector).Enabled
 end
 
 local function element(instance: GuiObject, gui: Instance): Element

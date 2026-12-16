@@ -36,6 +36,8 @@ local EDGES: { [string]: { Edge } } = {
 		{ label = "a long string", code = 'string.rep("a", 10000)' },
 	},
 	boolean = { { label = "false", code = "false" } },
+	-- A value of no type is built as a table; code that checks its type may want another.
+	any = { { label = "a number", code = "1" }, { label = "text", code = '"text"' } },
 }
 
 local function trim(text: string): string
@@ -142,8 +144,19 @@ local function tableExample(inner: string, aliases: Aliases, depth: number): str
 			end
 		end
 	end
-	if #fields == 0 or string.sub(fields[1], 1, 1) == "[" then
-		return "{}" -- empty, or a map
+	if #fields == 0 then
+		return "{}"
+	end
+	-- A map holds one entry, under the key a string argument has (`definitions[id]`, id "text").
+	local keyType, valueType = string.match(fields[1], "^%[%s*(%a+)%s*%]%s*:%s*(.+)$")
+	if string.sub(fields[1], 1, 1) == "[" then
+		local item = if keyType == "string" or keyType == "number"
+			then example(valueType :: string, aliases, depth + 1)
+			else nil
+		if not item or string.find(item, "^function%(%) return") then
+			return "{}"
+		end
+		return if keyType == "string" then `\{ text = {item} }` else `\{ {item} }`
 	end
 	if #values.split(fields[1], ":") == 1 then
 		local item = example(fields[1], aliases, depth + 1) -- an array
@@ -214,6 +227,48 @@ function values.example(text: string, aliases: Aliases): string?
 	return example(text, aliases, 0)
 end
 
+-- The lines that make `name`, a record of type `text` that has functions (an interface, such as a
+-- handle's methods), as a mock: every function a mock, returning an example of its result; nil
+-- when the type is not such a record.
+function values.interface(text: string, aliases: Aliases, name: string): { string }?
+	local base = values.optional(text)
+	local named = alias(base, aliases)
+	base = if named then values.optional(named) else base
+	if string.sub(base, 1, 1) ~= "{" or string.sub(base, -1) ~= "}" then
+		return nil
+	end
+	local entries, returns = {}, {}
+	for _, field in values.split(string.sub(base, 2, -2), ",") do
+		local parts = values.split(field, ":")
+		local key = string.match(parts[1], "^([%a_][%w_]*)$")
+		local fieldType, optional = values.optional(table.concat(parts, ":", 2))
+		if field == "" then
+			continue -- after a trailing comma
+		elseif not key or #parts < 2 then
+			return nil
+		elseif isFunction(fieldType) then
+			table.insert(entries, `{key} = function() end`)
+			local value = example(fieldType, aliases, 1)
+			local returned = if value then string.match(value, "^function%(%) return (.*) end$") else nil
+			if returned and returned ~= "{}" then -- `-> any` returns nil
+				table.insert(returns, `Playthrough.mocked({name}.{key}).mockReturnValue({returned})`)
+			end
+		elseif not optional then
+			local value = example(fieldType, aliases, 1)
+			if not value then
+				return nil
+			end
+			table.insert(entries, `{key} = {value}`)
+		end
+	end
+	if not string.find(table.concat(entries, ","), "function() end", 1, true) then
+		return nil
+	end
+	local lines = { `local {name} = Playthrough.mock(\{ {table.concat(entries, ", ")} })` }
+	table.move(returns, 1, #returns, 2, lines)
+	return lines
+end
+
 -- What `typeof` gives for a value of type `text` (without nil), or nil when it cannot tell.
 function values.kind(text: string, aliases: Aliases, depth: number?): string?
 	local base = values.optional(text)
@@ -248,9 +303,10 @@ end
 -- The edge cases of a parameter of type `text`: per type, and nil when it is optional.
 function values.edges(text: string, aliases: Aliases): { Edge }
 	local base, optional = values.optional(text)
-	local kind = values.kind(base, aliases)
+	-- A union of kinds (`number | BigNum`) is built as its first part, and gets that part's.
+	local kind = values.kind(base, aliases) or values.kind(values.split(base, "|")[1], aliases)
 	local out: { Edge } = {}
-	local typed: { Edge } = (if kind then EDGES[kind] else nil) or {}
+	local typed: { Edge } = EDGES[kind or base] or {}
 	for _, edge in typed do
 		table.insert(out, edge)
 	end

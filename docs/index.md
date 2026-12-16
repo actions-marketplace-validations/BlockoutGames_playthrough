@@ -13,6 +13,9 @@ hero:
     alt: Playthrough
   actions:
     - theme: brand
+      text: Install
+      link: /guide/installation
+    - theme: alt
       text: Get started
       link: /guide/getting-started
     - theme: alt
@@ -49,8 +52,13 @@ features:
 
 ## Install
 
+With [Rokit](https://github.com/rojo-rbx/rokit), from your game's folder:
+
 ```bash
 rokit add BlockoutGames/playthrough
 playthrough init
 playthrough test
 ```
+
+New to Rokit, or would rather download the program? **[Install](/guide/installation)** walks
+through both, step by step, on Windows, macOS and Linux.

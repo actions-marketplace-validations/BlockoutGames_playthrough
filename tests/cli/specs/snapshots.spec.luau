@@ -109,6 +109,33 @@ return Playthrough.spec(function()
 		expect((snapshots.read(SPEC) :: any)["later 1"]).toBe("1")
 	end)
 
+	test("CI is on when the CI variable says anything but false or 0", function()
+		local process = require("@lune/process")
+		local before = process.env.CI
+		local seen = {}
+		for _, value in { "true", "1", "false", "0", "" } do
+			process.env.CI = value
+			seen[value] = snapshots.ci()
+		end
+		process.env.CI = before
+		expect(seen).toEqual({ ["true"] = true, ["1"] = true, ["false"] = false, ["0"] = false, [""] = false })
+	end)
+
+	test("removing the last snapshot of a spec deletes its file, and a broken file is left alone", function()
+		write(5)
+		fs.writeDir(`{ROOT}/__snapshots__`)
+		fs.writeFile(snapshots.path(SPEC), snapshots.encode({ ["gone 1"] = "1" }))
+		fs.writeFile(snapshots.path(JEST), "not a snapshot file")
+		local results: any = {
+			{ file = SPEC, tests = {}, logs = {}, seconds = 0, snapshots = {} },
+			{ file = JEST, tests = {}, logs = {}, seconds = 0, snapshots = { ["price 1"] = "2" } },
+			{ file = `{ROOT}/None.spec.luau`, tests = {}, logs = {}, seconds = 0 } :: any,
+		}
+		expect(snapshots.summary(snapshots.save(results, true), true)).toBe("  1 snapshot removed")
+		expect(fs.isFile(snapshots.path(SPEC))).toBe(false)
+		expect(fs.readFile(snapshots.path(JEST))).toBe("not a snapshot file")
+	end)
+
 	test("the boot request carries the saved snapshots to the Studio harness", function()
 		local source = boot.script({
 			file = "e2e/Shop.e2e.luau",

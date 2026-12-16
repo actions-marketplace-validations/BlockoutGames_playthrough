@@ -33,6 +33,17 @@ local function result(): terminal.FileResult
 	} :: any
 end
 
+-- A file that did not run, with an error the game logged as it loaded.
+local function broken(): terminal.FileResult
+	return {
+		file = "Broken.spec.luau",
+		seconds = 0,
+		tests = {},
+		error = "the spec failed to load",
+		logs = { { level = "error", source = "server", message = "Script error", at = 0 } },
+	} :: any
+end
+
 return Playthrough.spec(function()
 	test.afterEach(function()
 		terminal.configure(DEFAULTS)
@@ -49,6 +60,17 @@ return Playthrough.spec(function()
 	test("dots prints a character per test", function()
 		style({ reporter = "dots" })
 		expect(terminal.fileLine(result())).toBe("  ··✗")
+		expect(terminal.fileLine(broken())).toBe("  ✗")
+	end)
+
+	test("a file that did not run is marked, and its summary shows the game's errors unless logs = never", function()
+		style({})
+		expect(terminal.fileLine(broken())).toBe("  ✗ Broken.spec.luau (did not run)")
+		local text = terminal.summary({ broken() }, 1)
+		expect(text).toContain("Game errors:")
+		expect(text).toContain("[server] Script error")
+		style({ logs = "never" })
+		expect(terminal.summary({ broken() }, 1)).never.toContain("Game errors:")
 	end)
 
 	test("summary and quiet print nothing per file; quiet leaves only the totals", function()

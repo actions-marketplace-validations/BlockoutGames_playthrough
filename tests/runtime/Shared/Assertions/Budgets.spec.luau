@@ -158,4 +158,12 @@ return Playthrough.spec(function()
 			Spec.define({ budgets = 5 } :: any, function() end)
 		end).toThrow("spec option budgets must be a table")
 	end)
+
+	test("a test within budget on every client is left as it was", function()
+		local fake = session({ measured({ frameTime = 10 }) })
+		local result: any = { name = "a", status = "passed", seconds = 0, steps = {}, logs = {} }
+		Budgets.finish(fake, { frameTime = 33 }, result)
+		expect(result.status).toBe("passed")
+		expect(result.error).toBeNil()
+	end)
 end)

@@ -189,6 +189,56 @@ return Playthrough.spec(function()
 		expect(fs.isDir(ROOT)).toBe(false)
 	end)
 
+	test("the stores a game's scripts name, with the scripts, saved and loaded again", function()
+		local roblox = require("@lune/roblox")
+		local game = roblox.Instance.new("DataModel")
+		local server = roblox.Instance.new("Script")
+		server.Name = "Saves"
+		server.Source = 'local a = DataStore:GetDataStore("Players")\nlocal b = DataStore:GetDataStore("Players")\n'
+			.. 'local w = DataStore:GetOrderedDataStore("Players")'
+		server.Parent = game:GetService("ServerScriptService")
+		local module = roblox.Instance.new("ModuleScript")
+		module.Name = "Prices"
+		module.Source = 'return DataStore:GetDataStore("Coins")'
+		module.Parent = game:GetService("ReplicatedStorage")
+		local result = { survey = { world = {}, screenError = "no player joined" } }
+		local combined = survey.combine(result, game, "default.project.json")
+		expect(combined.dataStores).toEqual({
+			{ name = "Coins", ordered = false, scripts = { "ReplicatedStorage.Prices" } },
+			{ name = "Players", ordered = false, scripts = { "ServerScriptService.Saves" } },
+			{ name = "Players", ordered = true, scripts = { "ServerScriptService.Saves" } },
+		})
+		expect(combined.modules).toEqual({ { "ReplicatedStorage", "Prices" } })
+		expect(combined.remotes).toEqual({})
+		expect(survey.text(combined)).toContain("Screen on join: not read (no player joined)")
+
+		local where = settings()
+		where.report.folder = `{ROOT}/report`
+		survey.save(where, combined)
+		expect((survey.load(where) :: any).dataStores[1].name).toBe("Coins")
+		fs.removeDir(ROOT)
+		expect(survey.load(where)).toBeNil()
+	end)
+
+	test("a survey with no screen, a spawn and cut lists says so", function()
+		local cut = found()
+		cut.guis = {}
+		cut.truncated = true
+		cut.spawns = { { "Workspace", "SpawnLocation" } }
+		local text = survey.text(cut)
+		expect(text).toContain("Spawns (1): Workspace.SpawnLocation")
+		expect(text).toContain("ScreenGuis on join (0)")
+		expect(text).toContain("(lists cut at 200 items each)")
+	end)
+
+	test("generated specs go to a level's folder unless it is a glob, and require the runtime relatively", function()
+		expect(specs.folder("tests/e2e/", "tests/e2e")).toBe("tests/e2e")
+		expect(specs.folder("tests/**/*.e2e.luau", "tests/e2e")).toBe("tests/e2e")
+		expect(specs.requireRuntime("Shop.spec.luau", "packages/runtime/src")).toBe(
+			'local Playthrough = require("./packages/runtime/src")'
+		)
+	end)
+
 	test("the survey in a few lines", function()
 		local text = survey.text(found())
 		expect(text).toMatch(

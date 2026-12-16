@@ -9,6 +9,7 @@ local common = require("../levels/common")
 local config = require("../config/config")
 local opener = require("../util/opener")
 local outputs = require("../output/outputs")
+local site = require("../report/site")
 local task = require("@lune/task")
 local watch = require("../studio/watch")
 
@@ -44,7 +45,7 @@ local function once(parsed: args.Parsed, settings: config.Config, reportFolder: 
 	end
 	-- A run of unit specs alone reads as it always has; more levels, or Studio's, say which runs.
 	local announce = #chosen > 1 or chosen[1] ~= common.UNIT
-	local code, index, ran, nones = 0, nil, {}, {}
+	local code, index, ran, nones, kinds = 0, nil, {}, {}, {}
 	for _, level in chosen do
 		local picked = common.pick(level, parsed, settings, reportFolder, files)
 		if picked.none then
@@ -69,6 +70,7 @@ local function once(parsed: args.Parsed, settings: config.Config, reportFolder: 
 		code = math.max(code, levelCode)
 		index = levelIndex
 		table.insert(ran, `{level.label}: {if levelCode == 0 then "passed" else "failed"}`)
+		table.insert(kinds, level.kind)
 	end
 	if #ran == 0 and #nones > 0 and #nones == #chosen then
 		error(table.concat(nones, "; "), 0)
@@ -78,6 +80,27 @@ local function once(parsed: args.Parsed, settings: config.Config, reportFolder: 
 	end
 	if #ran > 1 then
 		print(`\n  {table.concat(ran, " · ")}`)
+	end
+	-- [coverage] combine: a run of every level the project has is the whole run, so its
+	-- minimums are checked here on the levels' coverage together.
+	if settings.coverage.combine and common.measuring(parsed, settings) and #kinds > 0 then
+		local whole = true
+		for _, level in common.LEVELS do
+			if common.present(settings, level) and not table.find(kinds, level.kind) then
+				whole = false
+			end
+		end
+		if whole then
+			local runs, docs = site.runs(reportFolder), {}
+			for _, kind in kinds do
+				table.insert(docs, runs[kind])
+			end
+			print("")
+			for _, problem in common.combined(settings, reportFolder, docs) do
+				print(`  {problem}`)
+				code = math.max(code, 1)
+			end
+		end
 	end
 	if index then
 		print(`\n  Report: {index} (open it with playthrough show-report)`)

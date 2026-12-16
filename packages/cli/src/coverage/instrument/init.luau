@@ -75,6 +75,30 @@ end
 -- Instruments `source`, identified as `key` in the counters; errors with the line when the file
 -- is not valid Luau.
 -- `expressions = false` leaves the arms of and, or and if-expressions uncounted.
+-- Lines the source excludes from line coverage, by comment: `-- playthrough: ignore` after code
+-- excludes its line, on a line of its own the next line with code; `-- playthrough: ignore start`
+-- to `-- playthrough: ignore end` everything between. Text after the marker is the reason.
+function instrument.ignored(source: string): { [number]: boolean }
+	local ignored: { [number]: boolean } = {}
+	local inBlock, pending = false, false
+	local number = 0
+	for line in string.gmatch(source .. "\n", "([^\n]*)\n") do
+		number += 1
+		local code, mark = string.match(line, "^(.-)%-%-%s*playthrough:%s*ignore(.*)$")
+		local word = if mark then string.match(mark, "^%s+(%a+)") else nil
+		local hasCode = string.match(code or line, "%S") ~= nil and not string.match(line, "^%s*%-%-")
+		if mark and (word == "start" or word == "end") then
+			inBlock = word == "start"
+		elseif mark and not hasCode then
+			pending = true
+		elseif mark or inBlock or (pending and hasCode) then
+			ignored[number] = true
+			pending = pending and inBlock
+		end
+	end
+	return ignored
+end
+
 function instrument.apply(source: string, key: string, form: Form?, expressions: boolean?): Result
 	assert(not string.find(key, "[\r\n]"), "a coverage key is one line")
 	local resolved: Form = form or "local"
@@ -94,7 +118,7 @@ function instrument.apply(source: string, key: string, form: Form?, expressions:
 	-- `rank` orders counters at one position: an empty `then` arm's counter before the `else`.
 	local inserts: { { start: number, key: number, rank: number, prefix: string, text: string?, finish: number? } } = {}
 	local lines: { number } = {}
-	local seen: { [number]: boolean } = {}
+	local seen: { [number]: boolean } = instrument.ignored(source)
 	for _, statement in found do
 		table.insert(inserts, { start = statement.start, key = statement.line, rank = 2, prefix = "" })
 		if not seen[statement.line] then

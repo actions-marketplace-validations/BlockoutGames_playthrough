@@ -302,7 +302,7 @@ end
 
 -- Locators are recognised by this field (a spec may hold a copy of the runtime of its own).
 function Locator.isLocator(value: any): boolean
-	return type(value) == "table" and value.kind == "PlaythroughLocator"
+	return type(value) == "table" and rawget(value, "kind") == "PlaythroughLocator"
 end
 
 return Locator

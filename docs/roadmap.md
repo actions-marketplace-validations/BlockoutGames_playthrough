@@ -134,6 +134,12 @@ the plan for the first release, by part. Each item gets a doc section and a spec
   Execution API, so integration tests run on hosted runners with no Studio at all.
 - **TopbarPlus** (research: whether `VirtualInput` may click inside the top-bar area).
 - **Visual traces**: pictures of the screen in traces (they ship today as text outlines).
+- **Backstage on its own**: the fake engine is already named **Backstage**
+  (`Playthrough.backstage()`) and lives in [`packages/backstage`](../packages/backstage), which
+  needs nothing from the rest of Playthrough. What's left, once its API has settled, is moving it
+  to its own repository, with its own releases and docs, maintained apart from Playthrough, so
+  other test runners, tools and games can use it. Playthrough then depends on it, as any other
+  project would.
 
 ## How to help
 

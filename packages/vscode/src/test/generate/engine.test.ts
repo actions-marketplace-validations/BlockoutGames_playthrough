@@ -1,7 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as path from "path";
-import { VersionCache, isSpec, renameAlias, requiredModules, resolveRequire, runJson, testsLabel, type Generated, type Report } from "../../generate/engine";
+import {
+	VersionCache,
+	insertLine,
+	isSpec,
+	leftMessage,
+	renameAlias,
+	requiredModules,
+	resolveRequire,
+	runJson,
+	stub,
+	testsLabel,
+	type Generated,
+	type Report,
+} from "../../generate/engine";
 
 test("isSpec knows spec files by name", () => {
 	for (const file of ["tests/unit/Shop.spec.luau", "a/Shop.test.lua", "src/Shop.unit.luau", "x.integration.luau", "e2e/Buy.e2e.luau"]) {
@@ -78,10 +91,50 @@ test("inspect --json and generate --dry-run --json from the CLI", { skip: !hasLu
 	const plan = await runJson<Generated>(lune, ["generate", "packages/runtime/src/Shared/Assertions/Values.luau", "--dry-run", "--json"], options);
 	assert.equal(plan.file, "tests/runtime/Shared/Assertions/Values.spec.luau");
 	assert.equal(plan.written, false);
-	assert.ok(plan.tests.every((generated) => generated.member === "asymmetric"));
-	assert.match(plan.tests[0].snippet, /Values\.asymmetric\(\$\{1:"text"\}, \$\{2:check\}\)/);
+	// Tests for the functions no spec tests (and for what the specs leave unrun), each as a snippet that calls it.
+	const members = new Set(report.members.map((member) => member.name));
+	assert.ok(plan.tests.length > 0 && plan.tests.every((generated) => members.has(generated.member)));
+	assert.match(plan.tests.find((generated) => generated.member === "asymmetric")?.snippet ?? "", /Values\.asymmetric\("text", check\)/);
 });
 
 test("runJson reports the CLI's error when it prints no JSON", { skip: !hasLune && "lune is not on PATH" }, async () => {
 	await assert.rejects(runJson(lune, ["inspect", "does/not/exist.luau", "--json"], options), /there is no module at does\/not\/exist\.luau/);
+});
+
+test("leftMessage says what no test does, and the closest call tried", () => {
+	assert.equal(
+		leftMessage({ line: 13, member: "Grade.label", condition: 'name == "x"', way: true, closest: 'Grade.label("", 1)' }),
+		'No test makes `name == "x"` true. The closest call tried: Grade.label("", 1)',
+	);
+	assert.equal(leftMessage({ line: 4, member: "Grade.of", condition: "score < 0", way: false }), "No test makes `score < 0` false.");
+	assert.equal(leftMessage({ line: 9, member: "never" }), "No test calls never.");
+	assert.equal(leftMessage({ line: 7, change: "< -> <=", code: "if a < b then" }), "No test fails when < -> <= here.");
+	assert.equal(
+		leftMessage({ line: 9, change: "* -> /", code: "return n * 1", likely: "x * 1 is x / 1" }),
+		"No test fails when * -> / here. Likely equivalent: x * 1 is x / 1.",
+	);
+});
+
+test("stub starts from the closest call, with the module named as the spec names it", () => {
+	assert.deepEqual(stub({ line: 13, member: "Grade.label", condition: "n > 1", way: true, closest: 'Grade.label("", 1)' }, "G", "Grade"), {
+		name: "label takes the branch at line 13",
+		comment: "line 13: make n > 1 true",
+		call: 'G.label("", 1)',
+	});
+	assert.deepEqual(stub({ line: 4, member: "Grade.of", condition: "n > 1", way: false }, "Grade", "Grade"), {
+		name: "of takes the branch at line 4",
+		comment: "line 4: make n > 1 false",
+		call: "Grade.of()",
+	});
+	assert.deepEqual(stub({ line: 9, member: "never" }, "Grade", "Grade"), { name: "never is called", comment: "call never", call: "never()" });
+	assert.deepEqual(stub({ line: 7, change: "< -> <=", code: "if a < b then" }, "Grade", "Grade"), {
+		name: "line 7 is checked",
+		comment: "line 7: fail when < -> <= in if a < b then",
+		call: "Grade.",
+	});
+});
+
+test("insertLine finds the end) that closes the spec, or none", () => {
+	assert.equal(insertLine("return Playthrough.spec(function()\r\n\ttest('a', function()\r\n\tend)\r\nend)\r\n"), 3);
+	assert.equal(insertLine("return 1\n"), -1);
 });

@@ -32,10 +32,7 @@ end
 
 function paths.native(path: string): string
 	local absolute = paths.absolute(path)
-	if process.os == "windows" then
-		return (string.gsub(absolute, "/", "\\"))
-	end
-	return absolute
+	return if process.os == "windows" then (string.gsub(absolute, "/", "\\")) else absolute
 end
 
 -- The folders of a relative path: "tests/e2e" -> { "tests", "e2e" }.

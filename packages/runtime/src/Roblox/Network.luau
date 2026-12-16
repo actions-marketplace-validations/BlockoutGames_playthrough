@@ -26,7 +26,6 @@ export type Event = {
 
 export type Recorder = {
 	events: { Event },
-	stop: () -> (),
 }
 
 local function isRemoteEvent(instance: Instance): boolean
@@ -41,7 +40,6 @@ function Network.record(
 	describe: (...any) -> (number?, { any })
 ): Recorder
 	local events: { Event } = {}
-	local connections: { RBXScriptConnection } = {}
 	local watched: { [Instance]: boolean } = {}
 
 	local function watch(remote: Instance)
@@ -49,25 +47,22 @@ function Network.record(
 			return
 		end
 		watched[remote] = true
-		table.insert(
-			connections,
-			signalOf(remote):Connect(function(...)
-				if #events >= MAX_EVENTS then
-					return
-				end
-				local client, args = describe(...)
-				-- table.pack's count: `args` is only the arguments, so toEqual({ "sword" }) holds
-				local packed: any = args
-				packed.n = nil
-				table.insert(events, {
-					remote = remote.Name,
-					path = remote:GetFullName(),
-					client = client,
-					args = args,
-					at = workspace:GetServerTimeNow(),
-				})
-			end)
-		)
+		signalOf(remote):Connect(function(...)
+			if #events >= MAX_EVENTS then
+				return
+			end
+			local client, args = describe(...)
+			-- table.pack's count: `args` is only the arguments, so toEqual({ "sword" }) holds
+			local packed: any = args
+			packed.n = nil
+			table.insert(events, {
+				remote = remote.Name,
+				path = remote:GetFullName(),
+				client = client,
+				args = args,
+				at = workspace:GetServerTimeNow(),
+			})
+		end)
 	end
 
 	local ok, descendants = pcall(game.GetDescendants, game)
@@ -77,23 +72,13 @@ function Network.record(
 			watch(instance)
 		end
 	end
-	table.insert(
-		connections,
-		game.DescendantAdded:Connect(function(instance)
-			if isRemoteEvent(instance) then
-				task.delay(LATE_DELAY, watch, instance)
-			end
-		end)
-	)
+	game.DescendantAdded:Connect(function(instance)
+		if isRemoteEvent(instance) then
+			task.delay(LATE_DELAY, watch, instance)
+		end
+	end)
 
-	return {
-		events = events,
-		stop = function()
-			for _, connection in connections do
-				connection:Disconnect()
-			end
-		end,
-	}
+	return { events = events }
 end
 
 -- The events at or after `since` whose remote is called `name` (its Name, which is the dotted

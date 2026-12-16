@@ -3,6 +3,7 @@
 -- (filters, --test, --last-failed, --only-changed, --shard, order) and ending a run (summary,
 -- snapshots, coverage and the level's kind in the one report).
 
+local fs = require("@lune/fs")
 local Protocol = require("../../../runtime/src/Shared/Protocol")
 local args = require("../util/args")
 local changed = require("../specs/changed")
@@ -13,6 +14,7 @@ local document = require("../report/document")
 local environment = require("../report/environment")
 local options = require("../config/options")
 local outputs = require("../output/outputs")
+local paths = require("../util/paths")
 local prepare = require("../coverage/prepare")
 local selection = require("../specs/selection")
 local site = require("../report/site")
@@ -74,6 +76,97 @@ end
 -- Whether the level has spec files at all.
 function common.present(settings: config.Config, level: Level): boolean
 	return #common.specs(settings, level) > 0
+end
+
+-- The `.swap.luau` files under the integration and end-to-end folders, as "game file=test file":
+-- `<folder>/a/B.swap.luau` stands in for `a/B.luau` under the first `[coverage] include` folder
+-- that has it (`src/a/B.luau` by default).
+function common.swapFiles(settings: config.Config): { string }
+	local found = {}
+	local function walk(folder: string, top: string)
+		for _, name in fs.readDir(folder) do
+			local full = paths.join(folder, name)
+			local stem, extension = string.match(name, "^(.+)%.swap(%.luau?)$")
+			if fs.isDir(full) then
+				if string.sub(name, 1, 1) ~= "." then
+					walk(full, top)
+				end
+			elseif stem then
+				local relative = string.sub(paths.join(folder, stem .. (extension :: string)), #top + 2)
+				local game
+				for _, include in settings.coverage.include do
+					local candidate = paths.join(paths.normalize(include), relative)
+					if fs.isDir(include) and fs.isFile(candidate) then
+						game = candidate
+						break
+					end
+				end
+				if game == nil then
+					error(
+						`{full}: no game file {relative} in {table.concat(settings.coverage.include, ", ")} to stand in for`,
+						0
+					)
+				end
+				table.insert(found, `{game}={full}`)
+			end
+		end
+	end
+	local seen: { [string]: boolean } = {}
+	for _, root in { settings.integration.specs, settings.run.specs } do
+		local folder = paths.normalize(root)
+		if not seen[folder] and not string.find(folder, "[%*%?]") and fs.isDir(folder) then
+			seen[folder] = true
+			walk(folder, folder)
+		end
+	end
+	table.sort(found)
+	return found
+end
+
+-- The sources the Studio test place uses in place of the game's files: swap files and [studio]
+-- swap's test files, and coverage's instrumented copies of the rest (a swapped file is not measured).
+function common.studioSources(settings: config.Config, prepared: prepare.Prepared): { [string]: string }?
+	local sources: { [string]: string } = {}
+	local any = false
+	for file, result in prepared do
+		sources[file] = result.source
+		any = true
+	end
+	local entries = common.swapFiles(settings)
+	table.move(settings.studio.swap, 1, #settings.studio.swap, #entries + 1, entries)
+	for _, entry in entries do
+		local target, replacement = string.match(entry, "^(.-)=(.+)$")
+		if not target or target == "" then
+			error(`[studio] swap: "{entry}" is not "game file=test file"`, 0)
+		end
+		local game, test = paths.normalize(target), paths.normalize(replacement :: string)
+		if not fs.isFile(game) then
+			error(`[studio] swap: {game} is not a file`, 0)
+		elseif not fs.isFile(test) then
+			error(`[studio] swap: {test} is not a file`, 0)
+		end
+		sources[game] = fs.readFile(test)
+		prepared[game] = nil
+		any = true
+	end
+	return if any then sources else nil
+end
+
+-- [coverage] combine: the minimums held to `docs` (one run of each level) added together. Writes
+-- the combined coverage's files (lcov.info and the rest) in `folder` and returns what is missed.
+function common.combined(settings: config.Config, folder: string, docs: { document.Document }): { string }
+	local combined = document.combine(docs)
+	local result = document.summary(combined)
+	if result == nil then
+		return {}
+	end
+	coverageReport.files(result, settings.coverage, folder, combined.startedAt, nil)
+	print(`all levels: {string.format("%.2f", result.percent)}% of lines`)
+	local missed = {}
+	for _, problem in coverageReport.missed(result, settings.coverage) do
+		table.insert(missed, `all levels: {problem}`)
+	end
+	return missed
 end
 
 function common.measuring(parsed: args.Parsed, settings: config.Config): boolean

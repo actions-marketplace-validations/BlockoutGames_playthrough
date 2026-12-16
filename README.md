@@ -83,18 +83,22 @@ Running 2 spec files with 2 Studio instances
 
 ## 🚀 Quick start
 
-Needs **[Rokit](https://github.com/rojo-rbx/rokit)** and **Roblox Studio**, installed and signed
-in (Windows or macOS).
+Needs **Roblox Studio**, installed and signed in (Windows or macOS). Install the `playthrough`
+command with **[Rokit](https://github.com/rojo-rbx/rokit)**:
 
 ```bash
 rokit add BlockoutGames/playthrough   # the playthrough command
 rokit add rojo-rbx/rojo               # builds the test place, if the project has no Rojo yet
 ```
 
+or download it for Windows, macOS or Linux from the
+**[latest release](https://github.com/BlockoutGames/playthrough/releases/latest)**.
+**[Install](docs/guide/installation.md)** walks through both, step by step.
+
 Then, from your project's folder (an empty one works too):
 
 ```bash
-playthrough init      # playthrough.toml, a spec in tests/unit, tests/integration and tests/e2e, and the runtime
+playthrough init      # playthrough.toml, a spec per level, the runtime, and the skill and MCP server for AI agents
 playthrough doctor    # checks Studio, Rojo, the config and the runtime
 playthrough test      # unit specs in Lune, then integration and end-to-end specs in Studio
 ```

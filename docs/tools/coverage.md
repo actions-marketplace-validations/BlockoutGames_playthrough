@@ -77,6 +77,29 @@ a default that was never used (`options.speed or 16`) shows. An if-expression ha
 result. Counting them never changes a value: each side is wrapped in a call that returns it
 unchanged, on the same line.
 
+### Leaving lines out
+
+A line no test can reach, such as a guard that only a broken engine trips or a path that needs a
+device Studio can't simulate, can be left out of line coverage with a comment. The text after
+the marker says why, for the reviewer:
+
+```luau
+if not part then
+	return -- playthrough: ignore -- the part is created above; only a broken place lacks it
+end
+
+-- playthrough: ignore -- touch only: Studio's test players have no touch input
+handleTouch(input)
+
+-- playthrough: ignore start -- live outages: Roblox's servers failing
+...
+-- playthrough: ignore end
+```
+
+The marker after code leaves out its own line; on a line of its own, the next line with code;
+`start` and `end` leave out every line between them. Left-out lines count neither way. Functions
+and branches on them are still counted.
+
 ## Thresholds
 
 ```toml

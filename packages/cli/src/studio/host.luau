@@ -46,7 +46,7 @@ export type Host = {
 	slots: { [number]: Slot },
 	executable: string,
 	keepLogs: boolean,
-	runs: number,
+	runs: number, -- numbers each run's files; starts at the clock, so no two runs share a boot file
 }
 
 -- studio.Run, plus the result the loop posted (nil when none came; then read the log).
@@ -80,8 +80,16 @@ end
 
 -- Starts the HTTP side on the first free port, unless `reuse` is off.
 function host.new(executable: string, keepLogs: boolean, reuse: boolean): Host
-	local self: Host =
-		{ url = "", stopServer = function() end, slots = {}, executable = executable, keepLogs = keepLogs, runs = 0 }
+	-- Studio's session log is found by the boot file's path, and a log from a run a few seconds
+	-- earlier still counts as recent, so each run's names differ from the last run's.
+	local self: Host = {
+		url = "",
+		stopServer = function() end,
+		slots = {},
+		executable = executable,
+		keepLogs = keepLogs,
+		runs = datetime.now().unixTimestampMillis,
+	}
 	if not reuse then
 		return self
 	end
@@ -160,8 +168,14 @@ local function launchOnce(self: Host, request: boot.Request, placeFile: string, 
 end
 
 -- Hands `request` to `worker`'s loop and waits for the result it posts: nil when `timeout`
--- seconds pass or `alive` says its Studio quit first.
-function host.offer(self: Host, worker: number, request: boot.Request, timeout: number, alive: () -> boolean): any?
+-- seconds pass or `alive` says its Studio quit first; and whether the loop took the request.
+function host.offer(
+	self: Host,
+	worker: number,
+	request: boot.Request,
+	timeout: number,
+	alive: () -> boolean
+): (any?, boolean)
 	local entry = slotOf(self, worker)
 	entry.result = nil
 	entry.request = request
@@ -169,9 +183,9 @@ function host.offer(self: Host, worker: number, request: boot.Request, timeout: 
 	while entry.result == nil and alive() and os.clock() < deadline do
 		task.wait(0.02)
 	end
-	local result = entry.result
+	local result, taken = entry.result, entry.request == nil
 	entry.result, entry.request = nil, nil
-	return result
+	return result, taken
 end
 
 -- Runs one spec file on `worker`'s Studio, opening one when it has none, and returns how it went.
@@ -197,9 +211,13 @@ function host.run(self: Host, worker: number, placeFile: string, request: boot.R
 		startedAt = (entry.launched :: studio.Launched).launchedAt
 	end
 	local launched = entry.launched :: studio.Launched
-	local result = host.offer(self, worker, request, timeout, function()
+	local result, taken = host.offer(self, worker, request, timeout, function()
 		return not launched.finished
 	end)
+	if not result and not taken and entry.polled and launched.finished then
+		closed(self, entry, worker) -- it quit between files, before it took this one
+		return host.run(self, worker, placeFile, request, timeout)
+	end
 	local outcome: Outcome = {
 		timedOut = result == nil and not launched.finished,
 		code = 0,

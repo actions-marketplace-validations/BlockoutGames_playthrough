@@ -84,11 +84,12 @@ step("types: runtime, plugin", "luau-lsp", {
 	"packages/plugin/src",
 })
 -- The runtime is checked above, against the Roblox API; here the files that run in Lune.
-step("types: cli, tests, scripts", "luau-lsp", {
+step("types: backstage, cli, tests, scripts", "luau-lsp", {
 	"analyze",
 	"--platform=standard",
 	`--definitions={DEFINITIONS}`,
 	"--ignore=packages/runtime/**",
+	"packages/backstage/src",
 	"packages/cli/src",
 	"tests",
 	".lune",

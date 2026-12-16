@@ -46,18 +46,6 @@ function Integration.emit(value: any)
 end
 
 -- The same rule as the command line's retries: the file did not run, or a test failed.
-local function failed(result: Protocol.FileResult): boolean
-	if result.error then
-		return true
-	end
-	for _, test in result.tests do
-		if test.status == "failed" then
-			return true
-		end
-	end
-	return false
-end
-
 local function failures(result: Protocol.FileResult): number
 	local count = if result.error then 1 else 0
 	for _, test in result.tests do
@@ -175,7 +163,7 @@ local function runFile(
 		result.logs = table.clone(logs.entries)
 		result.seconds = os.clock() - attemptStarted
 		table.insert(attempts, result)
-	until not failed(result) or #attempts > (args.retries or 0)
+	until failures(result) == 0 or #attempts > (args.retries or 0)
 	return attempts
 end
 

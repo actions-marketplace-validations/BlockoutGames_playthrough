@@ -1,6 +1,7 @@
 --!strict
 local Playthrough = require("../../../../packages/runtime/src")
 local Expect = require("../../../../packages/runtime/src/Shared/Assertions/Expect")
+local Locator = require("../../../../packages/runtime/src/Shared/Locator")
 local test, expect = Playthrough.test, Playthrough.expect
 
 -- The message a failing expectation throws, or nil when it passes.
@@ -95,5 +96,81 @@ return Playthrough.spec(function()
 				.toBe(2)
 		end)
 		expect(message).toBe("expected 1 to be 2 (polled for 0.05s)")
+	end)
+
+	test("a call matcher lists the first five calls and counts the rest", function()
+		local fn = Playthrough.jestGlobals().jest.fn()
+		for index = 1, 7 do
+			fn(index)
+		end
+		expect(failure(function()
+			expect(fn).toHaveBeenCalledWith(9)
+		end)).toContain("{ 5 }, ... 2 more")
+	end)
+
+	test("toHaveProperty fails on a path through a value that is not a table", function()
+		expect(failure(function()
+			expect({ coins = 5 }).toHaveProperty("coins.gold")
+		end)).never.toBeNil()
+	end)
+
+	test("toMatchSnapshot refuses property matchers", function()
+		expect(function()
+			(expect({}) :: any).toMatchSnapshot({ id = 1 })
+		end).toThrow("toMatchSnapshot: property matchers are not supported yet")
+	end)
+
+	test("arrayContaining wants a table holding every item", function()
+		expect(5).never.toEqual(expect.arrayContaining({ 1 }))
+		expect({ 1, 2 }).never.toEqual(expect.arrayContaining({ 3 }))
+		expect({ 1, 2 }).toEqual(expect.arrayContaining({ 2 }))
+	end)
+
+	test("a locator assertion fails hard, or soft records it, whatever way the session answers", function()
+		-- A client handle whose answers are given: a result, a failure, or an error.
+		local answer: any
+		local owner = {
+			_actionTimeout = function()
+				return 0
+			end,
+			_send = function(): any
+				if type(answer) == "function" then
+					return answer()
+				end
+				return answer
+			end,
+		}
+		local buy = Locator.new(owner :: any, { { kind = "name", name = "Buy" } })
+		answer = { pass = false, message = "not visible" }
+		expect(failure(function()
+			expect(buy).toBeVisible()
+		end)).toBe("not visible")
+
+		local outer = Expect.softFailures
+		Expect.softFailures = {}
+		expect.soft(buy).toBeVisible()
+		answer = function()
+			Expect.fail("hidden by the shop", "- Frame")
+		end
+		expect.soft(buy).toBeVisible()
+		expect.soft(buy).toMatchScreenSnapshot()
+		local recorded = Expect.softFailures
+		answer = function()
+			error("the client left", 0)
+		end
+		local _, broken = pcall(function()
+			expect.soft(buy).toBeVisible()
+		end)
+		local _, brokenSnapshot = pcall(function()
+			expect.soft(buy).toMatchScreenSnapshot()
+		end)
+		Expect.softFailures = outer
+		expect(#recorded).toBe(3)
+		expect(recorded[1].message).toBe("not visible")
+		expect(recorded[2].message).toBe("hidden by the shop")
+		expect(recorded[2].snapshot).toBe("- Frame")
+		expect(recorded[3].snapshot).toBe("- Frame")
+		expect(broken).toBe("the client left")
+		expect(brokenSnapshot).toBe("the client left")
 	end)
 end)

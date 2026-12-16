@@ -179,6 +179,17 @@ function document.merge(documents: { Document }): Document
 	return merged
 end
 
+-- Runs of any kinds as one ("combined"): unit, integration and e2e coverage added together.
+function document.combine(documents: { Document }): Document
+	local all = {}
+	for _, doc in documents do
+		local copy = table.clone(doc)
+		copy.kind = "combined"
+		table.insert(all, copy)
+	end
+	return document.merge(all)
+end
+
 -- The coverage summary of a document, or nil when it measured none.
 function document.summary(doc: Document): summary.Summary?
 	local coverage = doc.coverage

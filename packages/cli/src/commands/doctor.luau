@@ -1,9 +1,11 @@
 --!strict
 -- playthrough doctor: checks that everything a run needs is here (the config, Studio, Rojo, the
--- Rojo project, the spec folders, the runtime) and says what to do about what is missing.
+-- Rojo project, the spec folders, the runtime) and says what to do about what is missing. The AI
+-- agent setup is reported too, as `warn` lines: a run does not need it.
 
 local fs = require("@lune/fs")
 local process = require("@lune/process")
+local agents = require("../util/agents")
 local args = require("../util/args")
 local config = require("../config/config")
 local common = require("../levels/common")
@@ -71,6 +73,9 @@ return {
 						else `runtime built into playthrough {embedded.version} (run playthrough init for editor types)`
 				)
 			end
+		end
+		for _, check in agents.check(embedded.skill) do
+			print(`  {if check.ok then "ok  " else "warn"}  {check.text}`)
 		end
 		if parsed.flags.runner then
 			local manager: string? = nil

@@ -2,7 +2,8 @@
 -- What a ModuleScript exports and which of it the specs test, read from source with the coverage
 -- instrumenter's lexer and parser. Nothing is run.
 --
--- Exports are the functions of the table the module returns: `return M` or `return { ... }`.
+-- Exports are the functions of the table the module returns: `return M` or `return { ... }`, or
+-- either frozen (`return table.freeze(M)`).
 -- They are `function M.foo()`, `function M:bar()`, `M.foo = function() end`, `M.foo = foo` of a
 -- local function, and `foo = ...` entries of the returned table (or of `local M = { ... }`).
 -- `M.new` is a constructor; a `:` function, or one whose first parameter is `self`, is a method.
@@ -139,10 +140,17 @@ function inspect.source(source: string): ({ Member }, { TypeInfo })
 	local final = top[#top]
 	if final and tokens[final].value == "return" and tokens[final].kind == "keyword" then
 		local value = tokens[final + 1]
+		local at = final + 1
+		-- `return table.freeze(M)` exports what `return M` would.
+		local freeze = tokens[final + 3]
+		if value.value == "table" and freeze and freeze.value == "freeze" and tokens[final + 5] then
+			at = final + 5
+			value = tokens[at]
+		end
 		if value.kind == "name" then
 			returned = value.value
 		elseif value.value == "{" then
-			tableAt = final + 1
+			tableAt = at
 		end
 	end
 	if returned then

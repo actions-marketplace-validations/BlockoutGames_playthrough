@@ -4,6 +4,7 @@
 -- data file; runs of the same kind are merged, and the result is written as a report of its own.
 
 local args = require("../util/args")
+local common = require("../levels/common")
 local coverageReport = require("../coverage/report")
 local config = require("../config/config")
 local document = require("../report/document")
@@ -56,8 +57,10 @@ return {
 					history.lastCoverage(site.history(folder)[kind])
 				)
 				-- The merged run is the whole run, so its minimums are checked here, not in each part.
-				for _, problem in coverageReport.missed(result, settings.coverage) do
-					table.insert(missed, `{kind}: {problem}`)
+				if not settings.coverage.combine then
+					for _, problem in coverageReport.missed(result, settings.coverage) do
+						table.insert(missed, `{kind}: {problem}`)
+					end
 				end
 			end
 			index = site.write(folder, merged)
@@ -68,6 +71,17 @@ return {
 						then `, {entry.broken} spec file{if entry.broken == 1 then "" else "s"} did not run`
 						else ""
 			)
+		end
+		-- [coverage] combine: the minimums hold for every level's coverage added together, whose
+		-- files (lcov.info and the rest) replace the last kind's.
+		if settings.coverage.combine then
+			local all = {}
+			for _, kind in kinds do
+				table.move(byKind[kind], 1, #byKind[kind], #all + 1, all)
+			end
+			for _, problem in common.combined(settings, folder, all) do
+				table.insert(missed, problem)
+			end
 		end
 		print(`\n  Wrote {index}; open it with playthrough show-report {folder}`)
 		for _, problem in missed do

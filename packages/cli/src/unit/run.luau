@@ -13,10 +13,11 @@ local Runner = require("../../../runtime/src/Shared/Spec/Runner")
 local Spec = require("../../../runtime/src/Shared/Spec/Spec")
 local attempts = require("../report/attempts")
 local discover = require("../specs/discover")
-local instances = require("./instances")
 local loader = require("./loader")
 local selection = require("../specs/selection")
 local snapshotFiles = require("../specs/snapshots")
+local sourcemap = require("./sourcemap")
+local stage = require("./stage")
 
 local unit = {}
 
@@ -28,13 +29,14 @@ export type Options = {
 	names: { [string]: { string } }?, -- file -> the only tests to run in it
 	replace: { [string]: string }?, -- instrumented sources, with --coverage
 	globals: { [any]: any }?, -- the shared `_G`, where coverage counters land
-	tree: instances.Tree?, -- the project's sourcemap, for specs that require by instance
+	tree: sourcemap.Tree?, -- the project's sourcemap, for specs that require by instance
 	treeProblem: string?,
 	updateSnapshots: boolean?, -- rewrite snapshots that do not match
 	ci: boolean?, -- a missing snapshot fails instead of being written
 	retries: number?, -- times a failed file runs again ([unit] retries)
 	maxFailures: number?, -- stop starting files after this many failed tests; 0 or nil never
 	onRetry: ((file: string, attempt: number, total: number) -> ())?,
+	environment: { [string]: any }?, -- globals every loaded module gets: list's print and warn
 }
 
 local scheduler: Runner.Scheduler = {
@@ -55,6 +57,22 @@ type Environment = { modules: loader.Loader, runner: any, spec: any, jestGlobals
 -- One loader for the whole run, so modules load once, and the runtime's own Runner and Spec.
 local function environment(options: Options): Environment
 	local modules: loader.Loader
+	local globals = options.globals or {}
+	-- Playthrough.backstage: each stage gets the run's sources (instrumented with --coverage) and _G.
+	globals[Protocol.BACKSTAGE_GLOBAL] = table.freeze({
+		cloud = stage.cloud,
+		backstage = function(given: any, Mock: any, Timers: any): any
+			return stage.new({
+				runtime = options.runtime,
+				runtimeFiles = options.runtimeFiles,
+				replace = options.replace,
+				globals = globals,
+				tree = options.tree,
+				treeProblem = options.treeProblem,
+				stubs = modules.stubbed,
+			}, given, Mock, Timers)
+		end,
+	})
 	local function fromRuntime(path: string, fallback: any): any
 		local found, value = pcall(modules.require, `{options.runtime}/{path}`)
 		return if found then value else fallback
@@ -63,9 +81,10 @@ local function environment(options: Options): Environment
 		runtime = options.runtime,
 		runtimeFiles = options.runtimeFiles,
 		replace = options.replace,
-		globals = options.globals,
+		globals = globals,
 		tree = options.tree,
 		treeProblem = options.treeProblem,
+		environment = options.environment,
 		jest = function()
 			return modules.require(`{options.runtime}/Shared/Spec/Jest.luau`)
 		end,
@@ -74,6 +93,21 @@ local function environment(options: Options): Environment
 		end,
 		timers = function()
 			return fromRuntime("Shared/Doubles/Timers.luau", nil)
+		end,
+	})
+	-- Playthrough.mock(path): the first mock in a spec file gives the file modules of its own.
+	globals[Protocol.MOCK_GLOBAL] = table.freeze({
+		require = function(path: string): any
+			modules.isolate()
+			return modules.require(path)
+		end,
+		mock = function(path: string, value: any): () -> ()
+			modules.isolate()
+			return modules.mock(path, value)
+		end,
+		global = function(name: string, value: any): () -> ()
+			modules.isolate()
+			return modules.global(name, value)
 		end,
 	})
 	-- The Runner of the runtime the specs load, not the CLI's own copy: they must share one
@@ -148,6 +182,7 @@ function unit.run(
 			})
 		end
 		result.seconds = os.clock() - started
+		env.modules.restore(file.file)
 		return result
 	end
 	local retries = options.retries or 0
@@ -184,6 +219,7 @@ function unit.list(
 	local out = {}
 	for _, file in specs do
 		local tests, _, problem = collect(env, file)
+		env.modules.restore(file.file)
 		local listed: { Listed } = {}
 		for _, case in (if problem then {} else tests.tests) :: { Spec.TestCase } do
 			local skipped = case.options.skip == true

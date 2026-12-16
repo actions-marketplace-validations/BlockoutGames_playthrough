@@ -113,4 +113,13 @@ return Playthrough.spec(function()
 		)
 		expect(results[1].error).toContain("needs the spec's snapshot file")
 	end)
+
+	test("serialize orders keys of mixed kinds the same way every run, and names datatypes", function()
+		local key, other = {}, {}
+		local text = Snapshots.serialize({ [true :: any] = 1, b = 2, [2] = 3, [key] = 4, [other] = 5 })
+		expect(text).toBe(Snapshots.serialize({ [other :: any] = 5, [key] = 4, [2] = 3, b = 2, [true] = 1 }))
+		expect(string.find(text, "%[2%]") < string.find(text, "%[true%]")).toBe(true)
+		expect(string.find(text, "%[true%]") < string.find(text, "b =")).toBe(true)
+		expect(Snapshots.serialize(Vector3.new(1, 2, 3))).toBe("Vector3(1, 2, 3)")
+	end)
 end)

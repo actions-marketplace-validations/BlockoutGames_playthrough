@@ -46,6 +46,28 @@ local function place(): (Instance, Instance)
 end
 
 return Playthrough.spec(function()
+	test("a place with more than 200 of one thing keeps the first 200 and says it stopped", function()
+		local game = roblox.Instance.new("DataModel")
+		local remotes = make("Folder", "Remotes", make("ReplicatedStorage", "ReplicatedStorage", game))
+		for index = 1, 201 do
+			make("RemoteEvent", `Remote{index}`, remotes)
+		end
+		local world = Survey.world(game)
+		expect(#world.remotes).toBe(200)
+		expect(world.truncated).toBe(true)
+	end)
+
+	test("the screen's ScreenGuis come sorted by name", function()
+		local playerGui = Instance.new("Folder")
+		make("ScreenGui", "Shop", playerGui)
+		make("ScreenGui", "Hud", playerGui)
+		local names = {}
+		for _, gui in Survey.screen(playerGui) do
+			table.insert(names, gui.name)
+		end
+		expect(names).toEqual({ "Hud", "Shop" })
+	end)
+
 	test("the world: remotes with Remo names, prompts, detectors, modules, tools, spawns", function()
 		local game, playthrough = place()
 		local character = (game :: any).Workspace.Player1

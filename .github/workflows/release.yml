@@ -4,7 +4,10 @@
 #      CHANGELOG.md from the commit titles (type(scope): subject);
 #   2. merging it makes a draft release with its tag. Releases here are immutable once published, so
 #      the files are attached to the draft first: the executable for each platform, named so Rokit picks
-#      the right one, the Studio plugin and the VS Code extension. Then it is published;
+#      the right one, the Studio plugin and the VS Code extension. Then it is published. The Windows
+#      executable is stamped on a Windows runner (windows-exe) with Playthrough's version resource,
+#      manifest and icon: a bare Lune standalone names no product or publisher, which antivirus
+#      heuristics hold against it;
 #   3. moves the major tag (v0, v1, ...) for `uses: BlockoutGames/playthrough@v0`, and pushes the
 #      container image ghcr.io/blockoutgames/playthrough;
 #   4. publishes the extension to the Visual Studio Marketplace and Open VSX by trusted publishing (no
@@ -29,7 +32,11 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: release
+    # The environment only for the bot's key: this runs on every push to main, and a deployment
+    # record for each would bury the real releases in the repository's deployments list.
+    environment:
+      name: release
+      deployment: false
     permissions:
       contents: read
     outputs:
@@ -49,8 +56,51 @@ jobs:
         with:
           token: ${{ steps.bot.outputs.token }}
 
-  release:
+  windows-exe:
     needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.release-please.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+          persist-credentials: false
+      - name: Install the pinned tools
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.2.0 -R rojo-rbx/rokit -p 'rokit-1.2.0-windows-x86_64.zip' -O "$env:RUNNER_TEMP\rokit.zip"
+          Expand-Archive "$env:RUNNER_TEMP\rokit.zip" "$env:RUNNER_TEMP\rokit"
+          & "$env:RUNNER_TEMP\rokit\rokit.exe" self-install
+          $bin = "$HOME\.rokit\bin"
+          Add-Content $env:GITHUB_PATH $bin
+          & "$bin\rokit.exe" authenticate github --token "$env:GITHUB_TOKEN" --skip-verify
+          & "$bin\rokit.exe" install --no-trust-check
+          & "$bin\lune.exe" setup
+      - name: Build and stamp the Windows executables
+        shell: pwsh
+        run: |
+          lune run bundle -- --target windows-x86_64 --target windows-aarch64
+          foreach ($target in "windows-x86_64", "windows-aarch64") {
+            ./.github/scripts/windows-exe.ps1 -Exe "build/playthrough-$target.exe" -Version $env:VERSION -Icons docs/assets/icon-64.png,docs/assets/icon-128.png
+          }
+          # The x86-64 one runs here; the ARM one has the same stamp and script.
+          $found = & build/playthrough-windows-x86_64.exe --version
+          if ($found -ne "playthrough $env:VERSION") { throw "the stamped executable says '$found', not 'playthrough $env:VERSION'" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-exe
+          path: build/playthrough-windows-*.exe
+
+  release:
+    needs: [release-please, windows-exe]
     if: needs.release-please.outputs.created == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -99,17 +149,27 @@ jobs:
         run: >
           lune run bundle --
           --target windows-x86_64
+          --target windows-aarch64
           --target macos-x86_64
           --target macos-aarch64
           --target linux-x86_64
+          --target linux-aarch64
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-exe
+          path: windows-exe
 
       - name: Package for Rokit
         run: |
+          # The stamped Windows executables in place of the ones built here.
+          cp windows-exe/playthrough-windows-*.exe build/
           mkdir -p dist
-          for target in windows-x86_64 macos-x86_64 macos-aarch64 linux-x86_64; do
+          # The six platforms Rojo, Lune and StyLua ship, named so Rokit, Aftman and Foreman pick the right one.
+          for target in windows-x86_64 windows-aarch64 macos-x86_64 macos-aarch64 linux-x86_64 linux-aarch64; do
             folder="dist/$target"
             mkdir -p "$folder"
-            if [ "$target" = "windows-x86_64" ]; then
+            if [ "${target%%-*}" = "windows" ]; then
               cp "build/playthrough-$target.exe" "$folder/playthrough.exe"
             else
               cp "build/playthrough-$target" "$folder/playthrough"
@@ -128,8 +188,6 @@ jobs:
         working-directory: packages/vscode
         run: |
           npm ci --ignore-scripts
-          # The Marketplace shows the extension's CHANGELOG.md: release-please keeps the root one.
-          cp ../../CHANGELOG.md CHANGELOG.md
           npm run package -- -o "../../dist/playthrough-vscode-$VERSION.vsix"
 
       - name: Attach the files and publish the release

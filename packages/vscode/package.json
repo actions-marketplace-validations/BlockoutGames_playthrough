@@ -42,6 +42,10 @@
 				"playthrough.command",
 				"playthrough.env"
 			]
+		},
+		"virtualWorkspaces": {
+			"supported": false,
+			"description": "Playthrough runs the playthrough command on the project's files, so they must be on disk."
 		}
 	},
 	"activationEvents": [
@@ -52,7 +56,7 @@
 		"watch": "tsc -w -p .",
 		"test": "tsc -p . && node --test \"out/test/**/*.test.js\"",
 		"vscode:prepublish": "npm run build",
-		"package": "npx --yes @vscode/vsce package --baseImagesUrl https://github.com/BlockoutGames/playthrough/raw/HEAD/packages/vscode --baseContentUrl https://github.com/BlockoutGames/playthrough/blob/HEAD/packages/vscode"
+		"package": "npx --yes @vscode/vsce@4.1.1 package --baseImagesUrl https://github.com/BlockoutGames/playthrough/raw/HEAD/packages/vscode --baseContentUrl https://github.com/BlockoutGames/playthrough/blob/HEAD/packages/vscode"
 	},
 	"contributes": {
 		"commands": [
@@ -112,14 +116,37 @@
 				"category": "Playthrough"
 			}
 		],
-		"keybindings": [
-			{
-				"command": "playthrough.goToTest",
-				"key": "ctrl+shift+t",
-				"mac": "cmd+shift+t",
-				"when": "editorTextFocus && (editorLangId == luau || editorLangId == lua)"
-			}
-		],
+		"menus": {
+			"commandPalette": [
+				{
+					"command": "playthrough.runFile",
+					"when": "editorLangId == luau || editorLangId == lua"
+				},
+				{
+					"command": "playthrough.runAtCursor",
+					"when": "editorLangId == luau || editorLangId == lua"
+				},
+				{
+					"command": "playthrough.goToTest",
+					"when": "editorLangId == luau || editorLangId == lua"
+				},
+				{
+					"command": "playthrough.generateTest",
+					"when": "editorLangId == luau || editorLangId == lua"
+				},
+				{
+					"command": "playthrough.toggleServe",
+					"when": "false"
+				}
+			],
+			"editor/context": [
+				{
+					"command": "playthrough.goToTest",
+					"when": "editorLangId == luau || editorLangId == lua",
+					"group": "navigation@90"
+				}
+			]
+		},
 		"configuration": {
 			"title": "Playthrough",
 			"properties": {
@@ -137,11 +164,6 @@
 					},
 					"scope": "machine-overridable",
 					"markdownDescription": "Environment variables for every Playthrough command, such as `{ \"PLAYTHROUGH_STUDIO\": \"C:/path/to/RobloxStudioBeta.exe\" }`."
-				},
-				"playthrough.headed": {
-					"type": "boolean",
-					"default": false,
-					"markdownDescription": "Show Roblox Studio and its test players' windows during integration and end-to-end runs. Off, they run out of sight (Windows only). Same as `--headed`."
 				}
 			}
 		},

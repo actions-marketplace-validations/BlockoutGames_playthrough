@@ -63,6 +63,9 @@ function Harness.run(folder: Instance)
 		return
 	end
 	Protocol.mark("server")
+	-- The game's own server scripts start in the same frame as this one, in no set order: one
+	-- Heartbeat lets each run to its first yield, so specs (and coverage) see the game booted.
+	RunService.Heartbeat:Wait()
 	if args.integration == true then
 		require("./Integration").run(folder, args, scheduler)
 		return

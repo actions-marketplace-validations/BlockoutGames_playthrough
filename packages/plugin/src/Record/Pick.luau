@@ -48,11 +48,8 @@ local function rootOf(instance: Instance): Instance?
 	return nil
 end
 
--- The locators for `target`, best first, and the text toHaveText would compare; or why not.
+-- The locators for `target`, a GuiObject, best first, and the text toHaveText would compare; or why not.
 function Pick.read(target: Instance): ({ Picker.Candidate }, string, string?)
-	if not target:IsA("GuiObject") then
-		return {}, "", `{target.ClassName} is not a GUI element: pick a button, a label, a box or a frame.`
-	end
 	local root = rootOf(target)
 	if not root then
 		return {},

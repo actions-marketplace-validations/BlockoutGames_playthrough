@@ -106,13 +106,30 @@ return Playthrough.spec({}, function()
 		fs.removeDir(FOLDER)
 	end)
 
+	test("changes lists the files that moved, the most first, then new ones, at most 15", function()
+		local lines, hits, before = {}, {}, { l = { 9999, 10000 }, f = { 0, 0 }, b = { 0, 0 }, files = {} }
+		for index = 1, 17 do
+			local file = string.format("src/F%02d.luau", index)
+			lines[file] = { 1, 2 }
+			hits[file] = { [1] = 1, [2] = 1 }
+			before.files[file] = { if index <= 2 then 0 else 1, 2 }
+		end
+		before.files["src/F17.luau"] = nil
+		local text = report.changes(summary.build(lines, hits), before :: any)
+		expect(text).toContain("| Lines | 99.9% | 100.0% | +0.0 pts |") -- short of 100 never shows as 100
+		expect(text).toContain(
+			"| `src/F17.luau` | new, 100.0% |\n| `src/F01.luau` | 0.0% → 100.0% |\n| `src/F02.luau`"
+		)
+		expect(text).toContain("| … and 2 more | |")
+	end)
+
 	test("cobertura and istanbul carry the same totals", function()
-		local built = result({ [1] = 2, [2] = 2, [6] = 2 })
+		local built = result({ [1] = 2, [2] = 2, [6] = 2, [-2] = 1 })
 		local xml = cobertura.write(built, 10)
 		expect(xml).toContain('lines-covered="4" lines-valid="5"')
 		expect(xml).toContain('<package name="src.shop"')
 		expect(xml).toContain('<class name="Buy" filename="src/shop/Buy.luau"')
-		expect(xml).toContain('<line number="2" hits="2" branch="true" condition-coverage="0% (0/2)"/>')
+		expect(xml).toContain('<line number="2" hits="2" branch="true" condition-coverage="50% (1/2)"/>')
 		expect(xml).toContain('<method name="buy"')
 		local json = serde.decode("json", istanbul.write(built))
 		expect(json.total.lines).toEqual({ total = 5, covered = 4, skipped = 0, pct = 80 })

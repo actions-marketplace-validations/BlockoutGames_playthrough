@@ -192,8 +192,8 @@ local function percent(value: number): string
 end
 
 -- The coverage as Markdown, for GitHub's job summary: the total, then the files below 100%,
--- worst first (at most `limit`).
-function summary.markdown(result: Summary, limit: number?): string
+-- worst first (at most 25).
+function summary.markdown(result: Summary): string
 	local functions = if result.functionsTotal > 0
 		then `, {result.functionsCovered}/{result.functionsTotal} functions`
 		else ""
@@ -217,7 +217,7 @@ function summary.markdown(result: Summary, limit: number?): string
 		table.insert(lines, "| File | Lines | Missed |")
 		table.insert(lines, "| --- | ---: | --- |")
 		for index, file in partial do
-			if index > (limit or 25) then
+			if index > 25 then
 				table.insert(lines, `| … {#partial - index + 1} more | | |`)
 				break
 			end

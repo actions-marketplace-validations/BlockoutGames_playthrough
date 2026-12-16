@@ -1,6 +1,5 @@
 --!strict
 local Playthrough = require("../../../packages/runtime/src")
-local instances = require("../../../packages/cli/src/unit/instances")
 local selection = require("../../../packages/cli/src/specs/selection")
 local unit = require("../../../packages/cli/src/unit/run")
 local test, expect = Playthrough.test, Playthrough.expect
@@ -27,6 +26,47 @@ local function run(statuses: { [string]: { string } }, broken: string?): any
 end
 
 return Playthrough.spec({}, function()
+	test("without --test or --last-failed every file runs whole", function()
+		local chosen = selection.choose(SPECS, nil, false, nil)
+		expect(#chosen.specs).toBe(3)
+		expect(chosen.names).toBeNil()
+	end)
+
+	test("a random order is the same for the same seed, and a run without one picks its own", function()
+		local first, seed = selection.order(SPECS, "random", 42)
+		local again = selection.order(SPECS, "random", 42)
+		expect(seed).toBe(42)
+		expect(again).toEqual(first)
+		expect(#first).toBe(3)
+		local _, picked = selection.order(SPECS, "random", 0)
+		expect((picked :: number) > 0).toBe(true)
+		local same, none = selection.order(SPECS, "defined", 42)
+		expect(same).toBe(SPECS)
+		expect(none).toBeNil()
+		expect(select(2, selection.order({ SPECS[1] }, "random", 42))).toBeNil()
+	end)
+
+	test("forbidOnly refuses a file that focuses with .only, and lets it be otherwise", function()
+		local fs = require("@lune/fs")
+		if not fs.isDir("build/selection-fixture") then
+			fs.writeDir("build/selection-fixture")
+		end
+		fs.writeFile("build/selection-fixture/Focus.spec.luau", 'test.only("buys", function() end)')
+		local focused: any = { { file = "build/selection-fixture/Focus.spec.luau", path = {} } }
+		selection.refuseFocused(focused, false)
+		expect(function()
+			selection.refuseFocused(focused, true)
+		end).toThrow("forbidOnly refuses inside CI")
+		selection.refuseFocused(SPECS, true)
+		fs.removeDir("build/selection-fixture")
+	end)
+
+	test("a file that did not load counts as a failure", function()
+		expect(selection.failures(run({ ["tests/a.spec.luau"] = { "failed", "passed" } }, "tests/c.spec.luau").results)).toBe(
+			2
+		)
+	end)
+
 	test("--test names one test in every file", function()
 		local chosen = selection.choose(SPECS, "shop › buys", false, nil)
 		expect(#chosen.specs).toBe(3)
@@ -67,16 +107,5 @@ return Playthrough.spec({}, function()
 			{ name = "first", line = 6, skip = false },
 			{ name = "group › second", line = 10, skip = true },
 		})
-	end)
-
-	test("a lenient tree gives an empty child where WaitForChild finds none", function()
-		local tree = instances.new({ name = "Game", className = "DataModel", children = {} }, true)
-		local folder = tree.game:GetService("Workspace"):WaitForChild("Built")
-		expect(folder.Name).toBe("Built")
-		expect(folder:WaitForChild("Deeper").Parent).toBe(folder)
-		local strict = instances.new({ name = "Game", className = "DataModel", children = {} })
-		expect(function()
-			strict.game:GetService("Workspace"):WaitForChild("Built")
-		end).toThrow("is not a child")
 	end)
 end)

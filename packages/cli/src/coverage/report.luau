@@ -33,10 +33,7 @@ local function percent(covered: number, total: number): number
 end
 
 -- One decimal; anything short of 100 never shows as 100.
-local function shown(value: number?): string
-	if value == nil then
-		return "–"
-	end
+local function shown(value: number): string
 	local text = string.format("%.1f", value)
 	if text == "100.0" and value < 100 then
 		text = "99.9"
@@ -235,7 +232,12 @@ function report.write(
 	if folder then
 		print(`\n  Coverage files: {folder}`)
 	end
-	if shard then
+	if settings.combine then
+		print(
+			"  Minimums are checked on every level's coverage together: when one run has them all, or by playthrough merge-reports."
+		)
+		return true
+	elseif shard then
 		print("  Minimums are checked when the shards' reports are merged (playthrough merge-reports).")
 		return true
 	end

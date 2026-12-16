@@ -63,6 +63,12 @@ local function callsOf(actual: any, matcher: string): { { any } }
 	return mock.mock.calls
 end
 
+local function verifyAll(calls: { { any } })
+	for _, call in calls do
+		Mock.verify(call :: any)
+	end
+end
+
 local function listed(calls: { { any } }): string
 	local shown = {}
 	for index, call in calls do
@@ -97,7 +103,7 @@ end
 
 local valueMatchers: { [string]: Matcher } = {
 	toBe = function(actual, expected)
-		return actual == expected,
+		return Values.same(actual, expected),
 			`expected {described(actual)} to be {Values.format(expected)}`,
 			`expected {described(actual)} not to be {Values.format(expected)}`
 	end,
@@ -207,14 +213,19 @@ local valueMatchers: { [string]: Matcher } = {
 			`expected {shown} to be {Values.format(expected)}, got {if found then Values.format(value) else "nothing"}`,
 			`expected {shown} not to be {Values.format(expected)}`
 	end,
+	-- A call matcher that passes marks the calls it matched as checked, for toHaveNoOtherCalls.
 	toHaveBeenCalled = function(actual)
 		local calls = callsOf(actual, "toHaveBeenCalled")
+		verifyAll(calls)
 		return #calls > 0,
 			"expected the mock to have been called",
 			`expected the mock not to have been called; it was called {#calls} times`
 	end,
 	toHaveBeenCalledTimes = function(actual, times)
 		local calls = callsOf(actual, "toHaveBeenCalledTimes")
+		if #calls == times then
+			verifyAll(calls)
+		end
 		return #calls == times,
 			`expected the mock to have been called {times} times, it was called {#calls} times`,
 			`expected the mock not to have been called {times} times`
@@ -226,7 +237,7 @@ local valueMatchers: { [string]: Matcher } = {
 		for _, call in calls do
 			if Values.diff(call, expected) == nil then
 				found = true
-				break
+				Mock.verify(call)
 			end
 		end
 		return found,
@@ -237,7 +248,11 @@ local valueMatchers: { [string]: Matcher } = {
 		local calls = callsOf(actual, "toHaveBeenLastCalledWith")
 		local expected = { ... }
 		local last = calls[#calls]
-		return last ~= nil and Values.diff(last, expected) == nil,
+		local pass = last ~= nil and Values.diff(last, expected) == nil
+		if pass then
+			Mock.verify(last)
+		end
+		return pass,
 			`expected the last call to be with {Values.format(expected)}; calls: {listed(calls)}`,
 			`expected the last call not to be with {Values.format(expected)}`
 	end,
@@ -245,9 +260,52 @@ local valueMatchers: { [string]: Matcher } = {
 		local calls = callsOf(actual, "toHaveBeenNthCalledWith")
 		local expected = { ... }
 		local call = calls[nth]
-		return call ~= nil and Values.diff(call, expected) == nil,
+		local pass = call ~= nil and Values.diff(call, expected) == nil
+		if pass then
+			Mock.verify(call)
+		end
+		return pass,
 			`expected call {nth} to be with {Values.format(expected)}; calls: {listed(calls)}`,
 			`expected call {nth} not to be with {Values.format(expected)}`
+	end,
+	-- Compares each mock's first call.
+	toHaveBeenCalledBefore = function(actual, other)
+		local first = callsOf(actual, "toHaveBeenCalledBefore")[1]
+		local second = callsOf(other, "toHaveBeenCalledBefore")[1]
+		local name, otherName = Mock.nameOf(actual), Mock.nameOf(other)
+		local why = if first == nil
+			then `{name} was never called`
+			elseif second == nil then `{otherName} was never called`
+			else `{otherName} was called first`
+		return first ~= nil and second ~= nil and Mock.order(first) < Mock.order(second),
+			`expected {name} to have been called before {otherName}, but {why}`,
+			`expected {name} not to have been called before {otherName}`
+	end,
+	-- Mockito's verifyNoMoreInteractions: every call of the mock (or of each mock in a table) was
+	-- matched by a call matcher that passed.
+	toHaveNoOtherCalls = function(actual)
+		local mocks = Mock.within(actual)
+		if #mocks == 0 then
+			error(`toHaveNoOtherCalls expects a mock function or a table of them, got {described(actual)}`, 0)
+		end
+		local others = {}
+		for _, mock in mocks do
+			for _, call in mock.mock.calls do
+				if not Mock.isVerified(call) then
+					table.insert(others, { mock = mock, call = call })
+				end
+			end
+		end
+		table.sort(others, function(a, b)
+			return Mock.order(a.call) < Mock.order(b.call)
+		end)
+		local shown = {}
+		for _, other in others do
+			table.insert(shown, Mock.describe(other.mock, other.call))
+		end
+		return #others == 0,
+			`expected no calls but the checked ones; also called: {table.concat(shown, ", ")}`,
+			"expected calls besides the checked ones"
 	end,
 	toThrow = function(actual, pattern)
 		assert(type(actual) == "function", "toThrow expects a function")
@@ -434,6 +492,8 @@ export type Expectation = {
 	toHaveBeenCalledWith: (...any) -> (),
 	toHaveBeenLastCalledWith: (...any) -> (),
 	toHaveBeenNthCalledWith: (nth: number, ...any) -> (),
+	toHaveBeenCalledBefore: (other: any) -> (),
+	toHaveNoOtherCalls: () -> (),
 	toMatchSnapshot: (hint: string?) -> (),
 	toFinishWithin: (seconds: number) -> (),
 	-- Jest's names: toStrictEqual, toBeUndefined, toThrowError, toBeCalled, toBeCalledTimes,
@@ -491,7 +551,7 @@ end
 
 function expect.any(kind: string): any
 	return Values.asymmetric(`any {kind}`, function(value)
-		return type(value) == kind or typeof(value) == kind
+		return type(value) == kind or typeof(value) == kind or (kind == "Instance" and Values.isInstance(value))
 	end)
 end
 

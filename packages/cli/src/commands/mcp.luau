@@ -17,10 +17,10 @@ local protocol = require("../mcp/protocol")
 local tools = require("../mcp/tools")
 
 local INSTRUCTIONS = table.concat({
-	"Playthrough tests this Roblox game at three levels: unit (Lune, seconds), integration (one Studio server, no players) and e2e (Studio sessions with players, minutes).",
-	"Start with last_results or list_tests; run_tests with level, files or grep to run as little as needed; get_failure for one failure's detail; read_log for a log's lines.",
-	"For a game without tests: survey_game, then generate_survey_specs, then run_tests.",
-	"Fix the game when the game is wrong; fix a test only when the test is wrong.",
+	"Playthrough tests this Roblox game: unit specs (Lune, seconds), integration and e2e (Studio, minutes).",
+	"Start with last_results or list_tests; run as little as answers the question (run_tests with level, files, grep or onlyChanged);",
+	"get_failure for one failure; read_log with grep, never a whole log. No tests yet: survey_game, then generate_survey_specs.",
+	"Fix the game when the game is wrong; fix a test only when the test is.",
 }, " ")
 
 -- The command line that runs Playthrough: PLAYTHROUGH_MCP_CLI split on spaces, or `playthrough`.

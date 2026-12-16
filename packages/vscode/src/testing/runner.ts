@@ -1,4 +1,5 @@
-// The Run and Run with coverage profiles: one CLI run per kind, its output streamed and its results mapped to the items.
+// The Run and Run with coverage profiles: one CLI run per kind, its output streamed and its results
+// mapped to the items. Run also runs continuously: again on each save, until stopped.
 
 import * as vscode from "vscode";
 import * as fs from "fs";
@@ -9,8 +10,10 @@ import { start } from "../cli/process";
 import { project, settings, messageOf, type Settings } from "../config/settings";
 import { readCoverage, fileCoverage, loadDetailedCoverage } from "../coverage/detail";
 import type { FileCoverage } from "../coverage/lcov";
-import type { Tests } from "./controller";
-import { mapResults, type Results } from "./results";
+import { isSpec } from "../generate/engine";
+import { coalesce } from "./continuous";
+import { ROOT, type Tests } from "./controller";
+import { mapResults, missingResults, type Results } from "./results";
 
 export class Runner {
 	private readonly runProfile: vscode.TestRunProfile;
@@ -21,6 +24,8 @@ export class Runner {
 			"Run",
 			vscode.TestRunProfileKind.Run,
 			(request, token) => this.run(request, token, {}),
+			true,
+			undefined,
 			true,
 		);
 		const coverageProfile = controller.createRunProfile(
@@ -39,6 +44,34 @@ export class Runner {
 	}
 
 	private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken, mode: Mode) {
+		if (!request.continuous) return this.runOnce(request, token, mode);
+		// The tree is listed again after a save, so each run takes the chosen tests' new items.
+		const fresh = (items: readonly vscode.TestItem[] | undefined) => items?.flatMap((item) => this.tests.item(item.id) ?? []);
+		// shortcut: reruns every test the request chose, not only those a change touches; pick them as `playthrough test --watch` does if runs grow slow.
+		const rerun = coalesce(async () => {
+			if (token.isCancellationRequested) return;
+			const again = new vscode.TestRunRequest(fresh(request.include), fresh(request.exclude), request.profile, true);
+			await this.runOnce(again, token, mode);
+		});
+		let timer: NodeJS.Timeout | undefined;
+		const soon = () => {
+			clearTimeout(timer);
+			timer = setTimeout(rerun, 300);
+		};
+		const subscriptions = [
+			// A saved spec or playthrough.toml is listed again first; any other Luau file reruns at once.
+			this.tests.onDidDiscover(soon),
+			vscode.workspace.onDidSaveTextDocument((document) => {
+				if (/\.luau?$/.test(document.fileName) && !isSpec(document.fileName)) soon();
+			}),
+		];
+		await rerun();
+		if (!token.isCancellationRequested) await new Promise<void>((resolve) => token.onCancellationRequested(() => resolve()));
+		clearTimeout(timer);
+		subscriptions.forEach((subscription) => subscription.dispose());
+	}
+
+	private async runOnce(request: vscode.TestRunRequest, token: vscode.CancellationToken, mode: Mode) {
 		const folder = project();
 		if (!folder) return;
 		const cwd = folder.uri.fsPath;
@@ -50,8 +83,10 @@ export class Runner {
 		const output = (text: string) => run.appendOutput(text.replace(/\r?\n/g, "\r\n"));
 		const excluded = new Set(request.exclude ?? []);
 		const chosen: vscode.TestItem[] = [];
-		if (request.include) chosen.push(...request.include);
-		else controller.items.forEach((item) => chosen.push(item));
+		// The project's item stands for its levels, which each run on their own.
+		const add = (item: vscode.TestItem) => (item.id === ROOT ? item.children.forEach(add) : chosen.push(item));
+		if (request.include) request.include.forEach(add);
+		else controller.items.forEach(add);
 
 		const collectLeaves = (item: vscode.TestItem, into: Map<string, vscode.TestItem>) => {
 			if (excluded.has(item)) return;
@@ -68,13 +103,15 @@ export class Runner {
 			config = messageOf(error);
 		}
 
+		// A folder of its own, so no other user of the temp folder can stand a file in for the results.
+		const folderOfResults = fs.mkdtempSync(path.join(os.tmpdir(), "playthrough-"));
 		for (const kind of ["unit", "integration", "e2e"] as const) {
 			const picked = chosen.filter((item) => this.tests.get(item.id)?.kind === kind);
 			if (picked.length === 0 || cancelled()) continue;
 			const leaves = new Map<string, vscode.TestItem>();
 			picked.forEach((item) => collectLeaves(item, leaves));
 
-			const json = path.join(os.tmpdir(), `playthrough-${process.pid}-${Date.now()}-${kind}.json`);
+			const json = path.join(folderOfResults, `${kind}.json`);
 			const nodes = picked.flatMap((item) => this.tests.get(item.id)?.node ?? []);
 			const args = requestArgs(kind, nodes, mode, json);
 			// Which tests failed last time is known only after the run.
@@ -97,7 +134,9 @@ export class Runner {
 				const { code, stderr } = await child.done;
 				if (cancelled()) continue;
 				if (!fs.existsSync(json)) {
-					failAll(stderr.trim() || `playthrough exited with code ${code} and wrote no results`);
+					const problem = missingResults(code, stderr);
+					if (problem) failAll(problem);
+					else if (!mode.lastFailed) leaves.forEach((item) => run.skipped(item));
 					continue;
 				}
 				this.report(run, mapResults(JSON.parse(fs.readFileSync(json, "utf8"))), leaves, cwd);
@@ -109,6 +148,7 @@ export class Runner {
 				fs.rmSync(json, { force: true });
 			}
 		}
+		fs.rmSync(folderOfResults, { recursive: true, force: true });
 		for (const [file, data] of coverage) {
 			run.addCoverage(fileCoverage(vscode.Uri.file(path.isAbsolute(file) ? file : path.join(cwd, file)), data));
 		}
@@ -120,7 +160,10 @@ export class Runner {
 			// Tests outside the request ran only because they share its file.
 			const item = leaves.get(outcome.id);
 			if (!item) continue;
-			if (outcome.status === "passed") run.passed(item, outcome.duration);
+			if (outcome.status === "passed") {
+				run.passed(item, outcome.duration);
+				if (outcome.flaky) run.appendOutput(`Flaky: "${item.label}" passed only after a retry.\r\n`, undefined, item);
+			}
 			else if (outcome.status === "skipped") run.skipped(item);
 			else {
 				const message = new vscode.TestMessage(outcome.error ?? "failed");

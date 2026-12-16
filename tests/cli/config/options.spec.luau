@@ -51,6 +51,9 @@ return Playthrough.spec(function()
 	test("bad values say which setting and why", function()
 		expect(failure({ studio = { workers = 0 } })).toContain("[studio] workers must be at least 1")
 		expect(failure({ studio = { workers = 1.5 } })).toContain("whole number")
+		expect(failure({ studio = { workers = 9 } })).toContain("[studio] workers must be at most 8")
+		expect(failure({ coverage = { include = "src" } })).toContain("[coverage] include must be a list")
+		expect(failure({ coverage = { include = { 1 } } })).toContain("must be a list of strings")
 		expect(failure({ terminal = { reporter = "fancy" } })).toContain("must be one of list, dots")
 		expect(failure({ coverage = { formats = { "pdf" } } })).toContain("can only hold html")
 		expect(failure({ coverage = { watermarks = { 90, 10 } } })).toContain("low then high")
@@ -81,17 +84,22 @@ return Playthrough.spec(function()
 			PLAYTHROUGH_STUDIO_WORKERS = "4",
 			PLAYTHROUGH_RUN_MAX_FAILURES = "3",
 			PLAYTHROUGH_CI_FORBID_ONLY = "false",
+			PLAYTHROUGH_COVERAGE_ENABLED = "yes",
 			PLAYTHROUGH_COVERAGE_INCLUDE = "src, lib",
 			PLAYTHROUGH_BUILDER = "argon",
 		})
 		expect(settings.studio.workers).toBe(4)
 		expect(settings.run.maxFailures).toBe(3)
 		expect(settings.ci.forbidOnly).toBe(false)
+		expect(settings.coverage.enabled).toBe(true)
 		expect(settings.coverage.include).toEqual({ "src", "lib" })
 		expect(settings.builder).toBe("argon")
 		expect(sources["studio.workers"]).toBe("PLAYTHROUGH_STUDIO_WORKERS")
 		expect(failure({}, { PLAYTHROUGH_STUDIO_WORKERS = "many" })).toContain(
 			"PLAYTHROUGH_STUDIO_WORKERS must be a number"
+		)
+		expect(failure({}, { PLAYTHROUGH_CI_FORBID_ONLY = "maybe" })).toContain(
+			"PLAYTHROUGH_CI_FORBID_ONLY must be true or false"
 		)
 	end)
 
@@ -130,13 +138,9 @@ return Playthrough.spec(function()
 		expect(docs).toContain(options.markdown())
 	end)
 
-	test("init's template lists every setting at its default and parses as TOML", function()
+	test("init's template sets nothing and parses as TOML", function()
 		local template = options.template()
-		expect(template).toContain("# workers = 1")
-		expect(template).toContain("[coverage]")
-		local uncommented = string.gsub(template, "\n# (%w+ = )", "\n%1")
-		local decoded = serde.decode("toml", uncommented)
-		expect(decoded.studio.workers).toBe(1)
-		expect(decoded.terminal.reporter).toBe("list")
+		expect(template).toContain("playthrough config")
+		expect(serde.decode("toml", template)).toEqual({})
 	end)
 end)
